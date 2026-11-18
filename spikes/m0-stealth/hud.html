@@ -1,0 +1,30 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Cue M0 HUD</title>
+    <style>
+      html, body { margin: 0; background: transparent; font: 12px/1.4 "Segoe UI", sans-serif; color: #e8e8f0; user-select: none; }
+      #card { margin: 6px; padding: 10px; border-radius: 12px; background: rgba(20, 20, 30, 0.82); border: 1px solid rgba(255,255,255,0.15); }
+      button { margin: 2px; padding: 4px 8px; border-radius: 6px; border: 1px solid #556; background: #2a2a3c; color: #fff; cursor: pointer; }
+      pre { margin: 6px 0 0; max-height: 170px; overflow: auto; font-size: 10px; white-space: pre-wrap; }
+    </style>
+  </head>
+  <body>
+    <div id="card">
+      <b>Cue M0 spike</b> (read-only HUD)
+      <div>
+        <button data-cmd="show_canvas">canvas on</button>
+        <button data-cmd="hide_canvas">canvas off</button>
+        <button data-cmd="ring_center">ring center</button>
+        <button data-cmd="prot_on">protect on</button>
+        <button data-cmd="prot_off">protect off</button>
+        <button data-cmd="reassert">re-assert</button>
+        <button data-cmd="info">info</button>
+      </div>
+      <pre id="out"></pre>
+    </div>
+    <script type="module" src="/src/hud.ts"></script>
+  </body>
+</html>

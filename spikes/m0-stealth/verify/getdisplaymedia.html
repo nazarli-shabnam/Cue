@@ -1,0 +1,38 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <title>Cue M0 getDisplayMedia</title>
+    <style>
+      body { font: 14px/1.5 Segoe UI, sans-serif; margin: 24px; }
+      video { width: 100%; max-width: 960px; background: #000; border: 1px solid #888; }
+    </style>
+  </head>
+  <body>
+    <h3>Browser screen-share test</h3>
+    <p>
+      Click Start, choose <b>Entire screen</b> (then repeat with a window). Show the Cue HUD and canvas ring
+      (HUD buttons: "canvas on", "ring center"). The magenta ring and the HUD must <b>not</b> appear in the preview.
+    </p>
+    <button id="go">Start getDisplayMedia</button> <button id="stop">Stop</button>
+    <p id="msg"></p>
+    <video id="v" autoplay muted playsinline></video>
+    <script>
+      const v = document.getElementById("v");
+      const msg = document.getElementById("msg");
+      document.getElementById("go").onclick = async () => {
+        try {
+          v.srcObject = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+          msg.textContent = "capturing";
+        } catch (e) {
+          msg.textContent = "error: " + e;
+        }
+      };
+      document.getElementById("stop").onclick = () => {
+        v.srcObject?.getTracks().forEach((t) => t.stop());
+        v.srcObject = null;
+        msg.textContent = "stopped";
+      };
+    </script>
+  </body>
+</html>

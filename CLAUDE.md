@@ -1,0 +1,35 @@
+# Cue — Dual-Mode Stealth Copilot & Visual UI Tutor
+
+## Vision
+Lightweight Windows desktop AI assistant:
+1. **Stealth Copilot:** capture-invisible, non-focus-stealing HUD that transcribes live audio (mic = "Me", system loopback = "Remote") and gives instant answers/code.
+2. **Visual Tutor:** cursor-following badge + click-through overlay drawing target rings/arrows; verifies the user's click inside the target `[x1,y1,x2,y2]` and auto-advances multi-step tutorials. Priority 1 = step verification. Priority 2 = tutorial URL -> live overlay.
+
+Design rationale and milestones: `docs/superpowers/specs/2026-11-18-cue-architecture-design.md`.
+
+## Architecture
+Topology: `React <-(Tauri commands/events)-> Rust <-(WebSocket)-> Python sidecar`. **The webview never connects to the sidecar.**
+
+- **`/src-tauri` (Rust + Tauri v2) — hub:** windows (`hud`, lazy per-monitor `canvas`), hotkeys (`Ctrl+Shift+Space` HUD, `Ctrl+Shift+T` Tutor), sidecar lifecycle (Job Object, `KILL_ON_JOB_CLOSE`), screenshot capture, tutor state + hit-testing (`tutor.rs`).
+- **`/src` (React + TS + Tailwind):** HUD (Transcript / Hints / Tutor card) and SVG canvas renderer. Renderer only; no verification logic.
+- **`/ml-sidecar` (Python):** WS on `127.0.0.1`, **ephemeral port + per-launch token** from Rust; binary frames for images/audio.
+  - Ear: Silero VAD -> `moonshine-voice` (primary, English), `faster-whisper` fallback; echo-gate mic vs loopback.
+  - Eyes: UIA first (Rust), else Florence-2-base ONNX INT8. Qwen2.5-VL-3B = v2 optional.
+  - Brain: one OpenAI-compatible client, configurable `base_url` (cloud default, Ollama opt-in). Planner emits schema-validated step JSON.
+- **`/protocol`:** `*.schema.json` is the single source of truth; generate TS + Pydantic types. Edit schema first.
+- **`/notebooks`:** Colab fine-tune/export. **`/eval`:** grounding harness (click-in-bbox accuracy + CPU latency), audio WER set.
+
+## Rules
+- Windows 10 2004+/11 native only (no WSL/Docker). Use Tauri v2 APIs.
+- All `windows`-crate FFI lives in `src-tauri/src/win32/` (`stealth`, `hooks`, `capture`, `dpi`, `uia`) and nowhere else.
+- Re-assert `WDA_EXCLUDEFROMCAPTURE` + TOPMOST on show/restore/display change. Exclude both `hud` and `canvas` from capture.
+- HUD flags: `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`, `MA_NOACTIVATE`, show without activation. HUD is read-only; any typing mode must be explicit.
+- Low-level hooks run on a dedicated thread; callbacks only enqueue and always `CallNextHookEx`. Never log keystrokes; match only the expected chord.
+- **Coordinates:** canonical = physical px, Per-Monitor-V2. Model I/O = normalized [0,1] + monitor id. Never pass CSS px across a boundary.
+- ML: runtime on CPU via ONNX Runtime / CTranslate2, lazy-loaded; no PyTorch at runtime. Never train on ScreenSpot (eval only). Every model change reports accuracy and CPU latency from `/eval`.
+- Privacy: API keys in Windows Credential Manager; no screenshots/audio persisted unless user opts in.
+- Sidecar requests carry an `id`; a newer request of the same kind cancels the older.
+- Package the sidecar early (PyInstaller `--onedir`); do not leave packaging to the end.
+
+## Commands
+Filled in at M1 (`pnpm tauri dev`, sidecar run/test, eval run).
