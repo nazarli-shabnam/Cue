@@ -1,0 +1,8 @@
+node_modules/
+target/
+dist/
+models/
+*.log
+.claude/settings.local.json
+src-tauri/gen/
+spikes/*/src-tauri/gen/
