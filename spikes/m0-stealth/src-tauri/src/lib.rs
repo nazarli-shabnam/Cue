@@ -221,11 +221,21 @@ fn handle(app: &AppHandle, line: &str) -> Result<serde_json::Value, String> {
 }
 
 fn spawn_control(app: AppHandle) {
+    // Opt-in only: no token in the environment means no listener at all.
+    let token = match std::env::var("CUE_M0_CONTROL_TOKEN") {
+        Ok(t) if t.len() >= 16 => t,
+        _ => return,
+    };
     std::thread::spawn(move || {
         let Ok(listener) = TcpListener::bind(CONTROL_ADDR) else { return };
         for stream in listener.incoming().flatten() {
             let mut out = stream.try_clone().unwrap();
-            for line in BufReader::new(stream).lines().map_while(Result::ok) {
+            let mut lines = BufReader::new(stream).lines().map_while(Result::ok);
+            // First line must be the token; anything else (e.g. a browser's HTTP request line) is dropped.
+            if lines.next().as_deref() != Some(token.as_str()) {
+                continue;
+            }
+            for line in lines {
                 let reply = match handle(&app, line.trim()) {
                     Ok(v) => serde_json::json!({"ok": v}),
                     Err(e) => serde_json::json!({"err": e}),

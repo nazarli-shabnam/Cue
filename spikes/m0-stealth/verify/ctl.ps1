@@ -6,6 +6,8 @@ function Send-Cue([string]$Line, [int]$TimeoutMs = 15000) {
     $s = $c.GetStream()
     $w = New-Object System.IO.StreamWriter($s); $w.AutoFlush = $true
     $r = New-Object System.IO.StreamReader($s)
+    if (-not $env:CUE_M0_CONTROL_TOKEN) { throw 'Set CUE_M0_CONTROL_TOKEN (>=16 chars) before starting cue-m0.exe and this script.' }
+    $w.WriteLine($env:CUE_M0_CONTROL_TOKEN)
     $w.WriteLine($Line)
     $reply = $r.ReadLine()
     $c.Close()
