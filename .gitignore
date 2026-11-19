@@ -6,3 +6,8 @@ models/
 .claude/settings.local.json
 src-tauri/gen/
 spikes/*/src-tauri/gen/
+
+# local-only docs and results (contain machine specs); keep everything private here
+docs/
+**/RESULTS.md
+**/*-RESULTS.md

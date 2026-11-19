@@ -1,0 +1,54 @@
+@import "tailwindcss";
+@import "highlight.js/styles/github-dark.css";
+
+html,
+body {
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  color: #ececf1;
+}
+
+/* Scrolled by hotkeys only; never show a scrollbar. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes cue-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.cue-in {
+  animation: cue-in 140ms ease-out;
+}
+
+@keyframes cue-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+.cue-pulse {
+  animation: cue-pulse 1.6s ease-in-out infinite;
+}
+
+/* the theme adds 1em padding via `pre code.hljs`; match its specificity */
+pre code.hljs,
+.hljs {
+  background: transparent;
+  padding: 0;
+}
