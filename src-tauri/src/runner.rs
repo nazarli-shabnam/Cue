@@ -3,7 +3,7 @@
 use crate::ctl::{self, AppState};
 use crate::hotkeys::Keymap;
 use crate::hud::{Mode, TutorView};
-use crate::tutor::{parse_chord, resolve_rect, Button, ClickTracker, Edge, Expect, Rect, Session, Step, Target};
+use crate::tutor::{parse_chord, resolve_rect, ClickTracker, Edge, Expect, Rect, Session, Step, Target, WindowMatch};
 use crate::tutorials;
 use crate::win32::hooks::{self, Hooks, InputEvent};
 use crate::win32::target;
@@ -23,6 +23,8 @@ pub struct Active {
     waiting: bool,
     /// Last ring sent to the canvas, to re-sync only when the window moved.
     last: Option<Rect>,
+    /// Target window found for this step; a full window search runs only when it is gone.
+    hwnd: Option<(WindowMatch, isize)>,
     /// Feedback line for the pill (cleared at each step start).
     status: Option<String>,
 }
@@ -38,6 +40,10 @@ struct Marker {
 }
 
 /// Latest marker, re-sent when a canvas finishes loading (it may be created after the first emit).
+/// Debug: QPC stamp of the hook event being verified, consumed when the next ring is emitted (0 = none).
+#[cfg(debug_assertions)]
+static VERIFY_QPC: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
 static MARKER: Mutex<Option<Marker>> = Mutex::new(None);
 
 enum Resolved {
@@ -45,12 +51,18 @@ enum Resolved {
     Waiting(String),
 }
 
-fn resolve(t: &Target) -> Resolved {
+fn resolve(t: &Target, cache: &mut Option<(WindowMatch, isize)>) -> Resolved {
     let Some(m) = &t.window else {
         let r = t.rect;
         return Resolved::Ready(Rect::new(r[0] as i32, r[1] as i32, r[2] as i32, r[3] as i32), None);
     };
-    match target::find_window(m).and_then(|h| target::frame(h).map(|f| (h, f))) {
+    let cached = cache
+        .as_ref()
+        .filter(|(cm, _)| cm == m)
+        .and_then(|(_, h)| target::frame(*h).map(|f| (*h, f)));
+    let found = cached.or_else(|| target::find_window(m).and_then(|h| target::frame(h).map(|f| (h, f))));
+    *cache = found.map(|(h, _)| (m.clone(), h));
+    match found {
         Some((h, (frame, dpi))) => Resolved::Ready(resolve_rect(frame, dpi, t.anchor, t.rect), Some(h)),
         None => Resolved::Waiting(m.exe.clone().or_else(|| m.title.clone()).unwrap_or_default()),
     }
@@ -61,8 +73,17 @@ fn set_marker(app: &AppHandle, m: Option<Marker>) {
     match m {
         Some(m) => {
             let _ = app.emit("render-target", m);
+            #[cfg(debug_assertions)]
+            {
+                let q = VERIFY_QPC.swap(0, std::sync::atomic::Ordering::Relaxed);
+                if q != 0 {
+                    eprintln!("[cue] hook->emit {} us", hooks::qpc_to_us(hooks::qpc_now() - q));
+                }
+            }
         }
         None => {
+            #[cfg(debug_assertions)]
+            VERIFY_QPC.store(0, std::sync::atomic::Ordering::Relaxed);
             let _ = app.emit("clear-target", ());
         }
     }
@@ -81,7 +102,7 @@ fn show(app: &AppHandle, a: &mut Active) {
     let Some(step) = a.session.current() else { return };
     let (instruction, step_no, total) = (step.instruction.clone(), a.session.index() + 1, a.session.total());
     let mut status = a.status.clone();
-    match step.target.as_ref().map(resolve) {
+    match step.target.as_ref().map(|t| resolve(t, &mut a.hwnd)) {
         Some(Resolved::Ready(r, _)) => {
             a.waiting = false;
             if a.last != Some(r) {
@@ -124,11 +145,13 @@ fn begin_step(app: &AppHandle, a: &mut Active) {
     a.last = None;
     a.status = None;
     show(app, a);
+    #[cfg(debug_assertions)]
+    eprintln!("[cue] step {}/{}", a.session.index() + 1, a.session.total()); // after the ring: logging costs ms
 }
 
-fn click_inside(step: &Step, x: i32, y: i32) -> bool {
+fn click_inside(step: &Step, cache: &mut Option<(WindowMatch, isize)>, x: i32, y: i32) -> bool {
     let Some(t) = &step.target else { return false };
-    match resolve(t) {
+    match resolve(t, cache) {
         Resolved::Ready(r, win) => {
             r.contains(x, y) && win.is_none_or(|w| target::root_window_at(x, y) == Some(w))
         }
@@ -148,20 +171,22 @@ fn advance(app: &AppHandle, a: &mut Active) -> bool {
     false
 }
 
+/// Debug latency probe: remember when the verifying input hit the hook.
+fn note_verified(_qpc: i64) {
+    #[cfg(debug_assertions)]
+    VERIFY_QPC.store(_qpc, std::sync::atomic::Ordering::Relaxed);
+}
+
 fn on_event(app: &AppHandle, a: &mut Active, ev: InputEvent) -> bool {
     match ev {
         InputEvent::Mouse { edge, button, x, y, qpc } => {
             let Some(step) = a.session.current().cloned() else { return false };
             let Expect::Click { button: want } = step.expect else { return false };
-            let inside = click_inside(&step, x, y);
+            let inside = click_inside(&step, &mut a.hwnd, x, y);
             let ok = a.tracker.on_event(edge, button, want, inside);
             if ok {
-                let done = advance(app, a);
-                #[cfg(debug_assertions)]
-                eprintln!("[cue] hook->emit {} us", hooks::qpc_to_us(hooks::qpc_now() - qpc));
-                #[cfg(not(debug_assertions))]
-                let _ = qpc;
-                return done;
+                note_verified(qpc);
+                return advance(app, a);
             }
             if edge == Edge::Up && button == want {
                 a.last = None; // re-resolve: the window may have moved
@@ -174,12 +199,8 @@ fn on_event(app: &AppHandle, a: &mut Active, ev: InputEvent) -> bool {
             if !matches!(a.session.current().map(|s| &s.expect), Some(Expect::Hotkey { .. })) {
                 return false;
             }
-            let done = advance(app, a);
-            #[cfg(debug_assertions)]
-            eprintln!("[cue] hook->emit {} us", hooks::qpc_to_us(hooks::qpc_now() - qpc));
-            #[cfg(not(debug_assertions))]
-            let _ = qpc;
-            done
+            note_verified(qpc);
+            advance(app, a)
         }
     }
 }
@@ -235,7 +256,11 @@ fn start_loaded(app: &AppHandle, loaded: Result<crate::tutor::Tutorial, String>)
     stop(app, None); // fully release the previous session's hooks first
     let tutorial = match loaded {
         Ok(t) => t,
-        Err(e) => return ctl::flash(app, &e),
+        Err(e) => {
+            #[cfg(debug_assertions)]
+            eprintln!("[cue] tutorial not started: {e}");
+            return ctl::flash(app, &e);
+        }
     };
     let (hooks, rx) = match Hooks::start() {
         Ok(v) => v,
@@ -244,7 +269,7 @@ fn start_loaded(app: &AppHandle, loaded: Result<crate::tutor::Tutorial, String>)
     let st = app.state::<AppState>();
     {
         let mut g = st.tutor.lock().unwrap();
-        let mut a = Active { session: Session::new(tutorial), hooks, tracker: ClickTracker::default(), waiting: false, last: None, status: None };
+        let mut a = Active { session: Session::new(tutorial), hooks, tracker: ClickTracker::default(), waiting: false, last: None, hwnd: None, status: None };
         ctl::mutate(app, |s| {
             let changed = s.mode != Mode::Tutor;
             s.mode = Mode::Tutor;

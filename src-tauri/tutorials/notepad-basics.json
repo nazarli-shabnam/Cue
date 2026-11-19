@@ -5,7 +5,7 @@
     {
       "instruction": "Click the File menu",
       "hint": "top-left of the Notepad window",
-      "target": { "window": { "exe": "notepad.exe" }, "rect": [8, 34, 44, 28] },
+      "target": { "window": { "exe": "notepad.exe" }, "rect": [5, 41, 41, 32] },
       "expect": { "kind": "click", "button": "left" }
     },
     {

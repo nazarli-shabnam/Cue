@@ -9,13 +9,8 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetAncestor, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
-    IsWindowVisible, WindowFromPoint, GA_ROOT,
+    EnumWindows, GetAncestor, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, WindowFromPoint, GA_ROOT,
 };
-
-fn hwnd(raw: isize) -> HWND {
-    HWND(raw as *mut c_void) // HWND is !Send; callers carry it as an integer
-}
 
 fn exe_name(h: HWND) -> Option<String> {
     unsafe {
@@ -74,13 +69,9 @@ pub fn find_window(m: &WindowMatch) -> Option<isize> {
     (s.found != 0).then_some(s.found)
 }
 
-pub fn is_alive(raw: isize) -> bool {
-    unsafe { IsWindow(Some(hwnd(raw))).as_bool() && !IsIconic(hwnd(raw)).as_bool() }
-}
-
 /// Visible frame (without the invisible resize border) and DPI of a window.
 pub fn frame(raw: isize) -> Option<(Rect, u32)> {
-    let h = hwnd(raw);
+    let h = HWND(raw as *mut c_void); // HWND is !Send; callers carry it as an integer
     let mut r = RECT::default();
     unsafe {
         let dwm = DwmGetWindowAttribute(

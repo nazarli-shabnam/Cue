@@ -120,7 +120,8 @@ pub struct Tutorial {
 impl Tutorial {
     /// Parse and validate JSON. Errors are readable strings (shown in the HUD), never panics.
     pub fn parse(json: &str) -> Result<Tutorial, String> {
-        let t: Tutorial = serde_json::from_str(json).map_err(|e| format!("invalid tutorial: {e}"))?;
+        // Windows editors and PowerShell often save UTF-8 with a BOM, which serde_json rejects.
+        let t: Tutorial = serde_json::from_str(json.trim_start_matches('\u{feff}')).map_err(|e| format!("invalid tutorial: {e}"))?;
         t.validate()?;
         Ok(t)
     }
@@ -197,6 +198,7 @@ impl Session {
         self.tutorial.steps.len()
     }
 
+    #[cfg(test)]
     pub fn is_done(&self) -> bool {
         self.done
     }
@@ -362,6 +364,11 @@ mod tests {
           "expect": { "kind": "click", "button": "left" } },
         { "instruction": "Press Ctrl+S", "expect": { "kind": "hotkey", "keys": "Ctrl+S" } }
       ] }"#;
+
+    #[test]
+    fn parse_accepts_a_utf8_bom() {
+        assert!(Tutorial::parse(&format!("\u{feff}{SAMPLE}")).is_ok());
+    }
 
     // ---- resolve_rect ----
     #[test]

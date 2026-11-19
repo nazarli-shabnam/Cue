@@ -14,7 +14,7 @@ pnpm install
 pnpm tauri dev      # first build takes a few minutes; later ones ~15 s
 ```
 
-The HUD appears top-center as a small pill. Debug builds show mock content (real transcript and answers arrive in M4/M5). Tray icon: show/hide HUD, switch mode, quit. If port 1420 is busy, stop the old Vite/Node process.
+The HUD appears top-center as a small pill. Debug builds show mock content (real transcript and answers arrive in M4/M5). Tray icon: show/hide HUD, switch mode, start/stop a tutorial, quit. If port 1420 is busy, stop the old Vite/Node process.
 
 | Hotkey | Action |
 |---|---|
@@ -23,8 +23,26 @@ The HUD appears top-center as a small pill. Debug builds show mock content (real
 | `Ctrl+Shift+T` | Switch Copilot / Tutor |
 | `Ctrl+Alt+Up/Down` | Scroll the card (claimed only while the card is open) |
 | `Ctrl+Shift+C` | Copy the code block (claimed only while a code block is showing) |
+| `Ctrl+Alt+Right/Left` | Tutorial: skip / go back one step (claimed only during a tutorial) |
+| `Ctrl+Alt+Backspace` | Tutorial: stop (claimed only during a tutorial) |
 
 Change them in `%APPDATA%\dev.cue.app\settings.json` (created on first run). A hotkey another app already owns is reported (amber `!` on the pill) instead of crashing.
+
+## Tutorials
+Start one from the tray (**Start tutorial: ...**). Cue draws a ring on the target, watches your real clicks and hotkeys, and advances only when you do the right thing (a click needs button down *and* up inside the ring, over the right window). Input is never blocked or recorded: the mouse hook runs for the session, the keyboard hook only during hotkey steps and only matches the expected chord. The pill shows `step/total` and the instruction.
+
+A built-in `Notepad basics` sample ships with the app. Add your own as `*.json` files in `%APPDATA%\dev.cue.app	utorials\` (up to 8 listed in the tray; a bad file shows an error instead of crashing):
+
+```json
+{ "version": 1, "title": "Notepad basics",
+  "steps": [
+    { "instruction": "Click the File menu",
+      "target": { "window": { "exe": "notepad.exe" }, "rect": [5, 41, 41, 32] },
+      "expect": { "kind": "click", "button": "left" } },
+    { "instruction": "Press Ctrl+S to save", "expect": { "kind": "hotkey", "keys": "Ctrl+S" } }
+  ] }
+```
+`window` targets are `[x, y, w, h]` in DIPs from the window's top-left (optional `anchor`: `top-right`, `bottom-left`, `bottom-right`, `center`), so they survive moving, resizing and DPI changes; without `window`, `rect` is absolute physical pixels. `verify\make-tutorial.ps1` builds click steps from UI Automation element names. Debug builds accept `CUE_TUTORIAL=<file>` to start one at launch.
 
 ## Test
 ```powershell
@@ -32,15 +50,17 @@ cd src-tauri; cargo test --lib; cd ..                      # unit tests
 pnpm typecheck
 # with `pnpm tauri dev` running:
 powershell -STA -NoProfile -ExecutionPolicy Bypass -File verify\run-m1-checks.ps1   # drives the real hotkeys
+powershell -STA -NoProfile -ExecutionPolicy Bypass -File verifyun-m2-checks.ps1   # tutorial verification vs a test window; needs: pnpm exec vite build; cd src-tauri; cargo build --features tauri/custom-protocol
 powershell -NoProfile -File verify\measure-ram.ps1                                  # needs an embedded build, see script header
 ```
 Debug builds can set `CUE_UNPROTECTED=1` to turn capture protection off for screenshots (the HUD is otherwise invisible to capture).
 
 ## Done
 - **M0** spike (`spikes/m0-stealth`): capture-excluded, non-activating HUD; click-through canvas; physical-pixel accuracy.
+- **M2** step verification: tutorials with click/hotkey steps, global hooks that never swallow input, window-relative targets, ring/badge overlay. 15 live checks pass (p95 hook-to-ring about 1-2 ms in a debug build).
 - **M1** shell: pill/card HUD, hotkeys (always-on + card-only), Quick Type with focus restore, tray, settings, lazy Tutor canvas, re-assert on display change. 11 unit tests and 12 live checks pass.
 
 ## To do
 - Manual checks: OBS, Zoom/Teams, other display scales, mixed-DPI, sleep/resume, monitor plug/unplug, 3 repeat RAM runs on a release build.
-- M2 click/hotkey step verification, M3 sidecar, M4 audio transcription, M5 LLM answers.
+- M3 sidecar, M4 audio transcription, M5 LLM answers.
 - M6-M8 UI grounding model (UIA first, fine-tuned Florence-2), M9 tutorial-to-overlay, M10 packaging.
