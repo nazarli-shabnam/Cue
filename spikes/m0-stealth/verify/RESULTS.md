@@ -39,7 +39,8 @@ Cold `cargo build` (debug) 218 s; incremental after a code change 52 s. Informs 
 | Typing in Notepad uninterrupted while clicking HUD | | |
 
 ### User-reported manual results (2026-11-19, single informal pass)
-- Screen share/capture: ring visible on the live screen only; **not visible in the shared picture**. The capture tool was not recorded, so the per-tool rows above stay open.
+- Screen share/capture: ring visible on the live screen only; **not visible in the shared picture**. Tools used: **Win+Shift+S snip: PASS**, **Chrome Google Meet screen share: PASS**. OBS, Win+PrintScreen, Game Bar and Zoom/Teams were not tested.
+- Mixed-DPI: skipped by decision (no second monitor); stays UNVERIFIED and does not block M1.
 - Typing in Notepad while clicking the HUD: "generally not interrupted" (soft pass; not measured, no keystroke-loss count).
 - Debug HUD buttons other than "canvas on" / "ring center" show little visible effect (expected: they only change flags or print info). Not a defect; the real HUD comes in M1.
 
