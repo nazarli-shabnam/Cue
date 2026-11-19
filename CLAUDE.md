@@ -31,5 +31,12 @@ Topology: `React <-(Tauri commands/events)-> Rust <-(WebSocket)-> Python sidecar
 - Sidecar requests carry an `id`; a newer request of the same kind cancels the older.
 - Package the sidecar early (PyInstaller `--onedir`); do not leave packaging to the end.
 
+- **tao rewrites window styles.** Any Tauri/tao call that changes a window flag (show/hide, `set_focusable`, `set_ignore_cursor_events`) makes tao rewrite the whole style and can hide the window or wipe our Win32 flags. Keep tao's flags truthful (`focusable`, `content_protected`, tao `show()`), and apply `win32::stealth` flags LAST, after every such call.
+- Never build/destroy windows from a main-thread callback (deadlocks on Windows); use `tauri::async_runtime::spawn`. `HWND` is `!Send`: carry it as an integer.
+- HUD state (`hud.rs`) is Rust-owned; the webview renders it. Hotkeys: three always-on, scroll/copy claimed only while the card is open. No global `Esc`.
+
 ## Commands
-Filled in at M1 (`pnpm tauri dev`, sidecar run/test, eval run).
+- Run: `pnpm install && pnpm tauri dev`. Typecheck: `pnpm typecheck`. Unit tests: `cd src-tauri && cargo test --lib`.
+- Live checks (app running): `powershell -STA -NoProfile -ExecutionPolicy Bypass -File verify\run-m1-checks.ps1`. RAM: `verify\measure-ram.ps1`.
+- Debug-only: `CUE_UNPROTECTED=1` disables capture protection so screenshots can be taken.
+- Sidecar and eval commands are added with M3/M6.

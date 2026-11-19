@@ -6,7 +6,7 @@
 | Invisible to GDI capture (BitBlt+CAPTUREBLT) | PASS | magenta px: protected = 0, unprotected = 4736. Works with transparent WebView2 canvas. |
 | Ring accuracy +/-2 px | PASS at 150 % | edge error L/T/R/B = 0/0/0/0 px. 100/125/200 %: **pending** (change Windows scale, rerun). |
 | HUD click does not steal focus | PASS | foreground stayed on test window A after clicking the HUD. |
-| Canvas click-through | PASS | click on ring centre reached the window underneath. |
+| Canvas click-through | **NOT PROVEN in M0** | The test windows were created after the canvas, so they sat above it and the click would have reached them anyway. Re-verified properly in M1 (`verify/run-m1-checks.ps1`: overlay forced above the test window, z-order asserted): PASS for the HUD and the Tutor canvas. |
 | Flags survive hide/show | PASS | affinity 17 (WDA_EXCLUDEFROMCAPTURE), NOACTIVATE, TOOLWINDOW, TOPMOST all set. |
 | Per-Monitor-V2 awareness | PASS | `per_monitor_v2 = true`. |
 
