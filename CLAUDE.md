@@ -44,3 +44,4 @@ Topology: `React <-(Tauri commands/events)-> Rust <-(WebSocket)-> Python sidecar
 ## Docs policy
 - Everything under `docs/` is gitignored: design docs, plans, `docs/results/` (test results), machine specs and budgets. Never commit it, and never put hardware specs, usernames or local paths in tracked files, commit messages or PR text.
 - Tracked docs are only `README.md` and this file. Results files (`*RESULTS.md`) are ignored by pattern.
+- The repo will go public. Write every tracked file, commit and PR as if public: nothing a user wouldn't need (no machine specs, personal email, local paths, internal notes). Commits use the GitHub noreply email.
