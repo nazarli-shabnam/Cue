@@ -1,7 +1,7 @@
 //! Controller: applies HUD actions to the state machine, then syncs windows, hotkeys and the webview.
 //! Every state change goes through `mutate`; side effects live only in `sync`.
 use crate::hotkeys::{Action, Keymap};
-use crate::hud::{Content, HudState, Mode, Phase};
+use crate::hud::{Content, HudState, Listen, Mode, Phase, Who};
 use crate::settings::Settings;
 use crate::win32::focus;
 use crate::windows;
@@ -111,6 +111,53 @@ pub fn refresh_warning(app: &AppHandle) {
         s.warning = text;
         true
     });
+}
+
+/// A sidecar push: transcript lines and audio state. Malformed events are ignored.
+pub fn audio_event(app: &AppHandle, kind: &str, p: &serde_json::Value) {
+    match kind {
+        "transcript" => {
+            let (Some(who), Some(id), Some(text)) =
+                (p["channel"].as_str().and_then(Who::parse), p["line_id"].as_u64(), p["text"].as_str())
+            else {
+                return;
+            };
+            let fin = p["final"].as_bool().unwrap_or(false);
+            #[cfg(debug_assertions)]
+            eprintln!("[cue] transcript {} {} t_ms={}", if fin { "final" } else { "interim" }, p["channel"], p["t_ms"]); // no text in logs
+            mutate(app, |s| s.apply_line(who, id, text, fin));
+        }
+        "audio_status" => {
+            let state = p["state"].as_str().unwrap_or("");
+            #[cfg(debug_assertions)]
+            eprintln!("[cue] audio {state}");
+            mutate(app, |s| s.apply_audio(state, p["message"].as_str()));
+        }
+        _ => {}
+    }
+}
+
+/// Start listening, or stop if already listening or loading. State changes come back as sidecar events.
+pub fn listen_toggle(app: &AppHandle) {
+    let on = app.state::<AppState>().hud.lock().unwrap().listen != Listen::Off;
+    let handle = app.state::<crate::sidecar::Handle>().inner().clone();
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let (kind, payload) = if on { ("listen_stop", serde_json::json!({})) } else { ("listen_start", listen_payload()) };
+        if let crate::sidecar::Reply::Error(e) = handle.request(kind, payload).await {
+            mutate(&app, |s| s.apply_audio("error", Some(&e)));
+        }
+    });
+}
+
+/// Debug builds can play a wav file instead of the live devices: `CUE_AUDIO_FILE=<wav>` (+ `CUE_AUDIO_CHANNEL=me`).
+fn listen_payload() -> serde_json::Value {
+    #[cfg(debug_assertions)]
+    if let Some(f) = std::env::var_os("CUE_AUDIO_FILE") {
+        let ch = std::env::var("CUE_AUDIO_CHANNEL").unwrap_or_else(|_| "remote".into());
+        return serde_json::json!({"file": f.to_string_lossy(), "channel": ch, "realtime": true});
+    }
+    serde_json::json!({})
 }
 
 pub fn set_sidecar_warning(app: &AppHandle, text: Option<String>) {

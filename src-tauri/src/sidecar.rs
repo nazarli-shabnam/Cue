@@ -35,6 +35,7 @@ enum Incoming {
     Result { id: String, payload: Option<Value> },
     Error { id: String, message: String },
     Cancelled { id: String },
+    Event { kind: String, payload: Value },
 }
 
 struct Call {
@@ -101,6 +102,8 @@ struct Running {
 
 async fn launch(job: &Job, token: &str) -> Result<Running, String> {
     let mut cmd = command()?;
+    #[cfg(debug_assertions)]
+    cmd.env("CUE_SIDECAR_DEBUG", "1"); // lets debug checks feed a wav file instead of live devices
     cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true).creation_flags(CREATE_NO_WINDOW);
     let mut child = cmd.spawn().map_err(|e| format!("cannot start sidecar: {e}"))?;
     if let Some(h) = child.raw_handle() {
@@ -133,7 +136,7 @@ async fn launch(job: &Job, token: &str) -> Result<Running, String> {
 }
 
 /// Serve calls and heartbeats until the connection dies or a heartbeat is missed.
-async fn serve(run: &mut Running, rx: &mut mpsc::UnboundedReceiver<Call>) -> String {
+async fn serve(app: &AppHandle, run: &mut Running, rx: &mut mpsc::UnboundedReceiver<Call>) -> String {
     let mut pending: HashMap<String, oneshot::Sender<Reply>> = HashMap::new();
     let (mut next_id, mut hb_id, mut hb_sent) = (0u64, None::<String>, tokio::time::Instant::now());
     let mut tick = tokio::time::interval(Duration::from_millis(500));
@@ -163,6 +166,10 @@ async fn serve(run: &mut Running, rx: &mut mpsc::UnboundedReceiver<Call>) -> Str
                     Incoming::Error { id, message } => (id, Reply::Error(message)),
                     Incoming::Cancelled { id } => (id, Reply::Cancelled),
                     Incoming::HelloOk => continue,
+                    Incoming::Event { kind, payload } => {
+                        crate::ctl::audio_event(app, &kind, &payload);
+                        continue;
+                    }
                 };
                 if hb_id.as_deref() == Some(id.as_str()) {
                     hb_id = None;
@@ -212,7 +219,11 @@ pub fn start(app: &AppHandle) -> Handle {
                     eprintln!("[cue] sidecar ready");
                     #[cfg(debug_assertions)]
                     debug_probe(&app);
-                    serve(&mut run, &mut rx).await
+                    #[cfg(debug_assertions)]
+                    if std::env::var_os("CUE_AUTOLISTEN").is_some() {
+                        crate::ctl::listen_toggle(&app);
+                    }
+                    serve(&app, &mut run, &mut rx).await
                 }
                 Err(e) => e,
             };
@@ -220,6 +231,7 @@ pub fn start(app: &AppHandle) -> Handle {
             attempt += 1;
             #[cfg(debug_assertions)]
             eprintln!("[cue] sidecar down: {failure}; retry in {wait:?}");
+            crate::ctl::audio_event(&app, "audio_status", &json!({"state": "stopped"})); // nothing is listening any more
             crate::ctl::set_sidecar_warning(&app, Some(format!("Sidecar unavailable: {failure}")));
             // answer callers promptly while we wait to retry
             let deadline = tokio::time::sleep(wait);
@@ -280,6 +292,12 @@ mod tests {
         let (a, b) = (token(), token());
         assert_eq!(a.len(), 64);
         assert_ne!(a, b);
+    }
+
+    #[test]
+    fn event_frames_parse() {
+        let m = serde_json::from_str(r#"{"type":"event","kind":"transcript","payload":{"channel":"me","line_id":1,"text":"hi","final":true,"t_ms":5}}"#);
+        assert!(matches!(m, Ok(Incoming::Event { ref kind, .. }) if kind == "transcript"));
     }
 
     #[test]

@@ -55,6 +55,11 @@ powershell -File protocol\gen.ps1 -Check                                   # fai
 ```
 Debug builds run the sidecar from `ml-sidecar\.venv`; a `cue-sidecar\cue-sidecar.exe` next to `cue.exe` takes precedence. `CUE_SIDECAR_PROBE=<n>` (debug only) logs ping round-trip percentiles.
 
+## Live transcription
+Tray menu **Start / stop listening** (off by default). Your microphone is labelled **Me** and what the speakers play (WASAPI loopback) is labelled **Remote**; the pill shows the latest line and the card shows the last few. A mic line that is only the speakers' sound re-heard by the mic is dropped. Speech is recognised on this machine by Moonshine (English, tiny streaming model, about 45 MB, downloaded on first use). Audio is never written to disk; only text reaches the app, and the transcript is cleared when you start a new session.
+
+Debug builds can play a wav file instead of the devices: `CUE_AUDIO_FILE=<wav>` with `CUE_AUTOLISTEN=1` (and `CUE_AUDIO_CHANNEL=me|remote`).
+
 ## Test
 ```powershell
 cd src-tauri; cargo test --lib; cd ..                      # unit tests
@@ -63,11 +68,13 @@ pnpm typecheck
 powershell -STA -NoProfile -ExecutionPolicy Bypass -File verify\run-m1-checks.ps1   # drives the real hotkeys
 powershell -STA -NoProfile -ExecutionPolicy Bypass -File verify\run-m2-checks.ps1   # tutorial verification vs a test window; needs: pnpm exec vite build; cd src-tauri; cargo build --features tauri/custom-protocol
 powershell -NoProfile -File verify\run-m3-checks.ps1 [-Packaged]                    # sidecar: round trip, cancel-older, restart, no orphan after kill; same embedded build
+powershell -NoProfile -File verify\run-m4-checks.ps1 [-Packaged]                    # live transcription from a wav: lines, memory, CPU, idle CPU, no orphan
 powershell -NoProfile -File verify\measure-ram.ps1                                  # needs an embedded build, see script header
 ```
 Debug builds can set `CUE_UNPROTECTED=1` to turn capture protection off for screenshots (the HUD is otherwise invisible to capture).
 
 ## Done
+- **M4** live transcription: mic ("Me") and speakers ("Remote") through Moonshine, echo gate, transcript on the pill and card. 11 live checks pass (about 100 MB private memory, 3-4% of a core idle, about 20-30% of a core on continuous speech).
 - **M3** sidecar skeleton: authenticated local WebSocket, schema-first protocol, cancel-older requests, Job Object lifetime, supervised restart, PyInstaller `--onedir` build.
 - **M0** spike (`spikes/m0-stealth`): capture-excluded, non-activating HUD; click-through canvas; physical-pixel accuracy.
 - **M2** step verification: tutorials with click/hotkey steps, global hooks that never swallow input, window-relative targets, ring/badge overlay. 15 live checks pass (p95 hook-to-ring about 1-2 ms in a debug build).
@@ -75,5 +82,5 @@ Debug builds can set `CUE_UNPROTECTED=1` to turn capture protection off for scre
 
 ## To do
 - Manual checks: OBS, Zoom/Teams, other display scales, mixed-DPI, sleep/resume, monitor plug/unplug, 3 repeat RAM runs on a release build.
-- M4 audio transcription, M5 LLM answers.
+- M5 LLM answers.
 - M6-M8 UI grounding model (UIA first, fine-tuned Florence-2), M9 tutorial-to-overlay, M10 packaging.

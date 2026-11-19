@@ -63,11 +63,6 @@ pub fn run() {
 
             let (settings, settings_warning) = Settings::load(app.path().app_config_dir()?);
             let mut hud = HudState::default();
-            #[cfg(debug_assertions)]
-            {
-                hud.listening = true;
-                hud.transcript_line = dev_mock::TRANSCRIPT.into();
-            }
             let (keymap, key_warnings) = Keymap::from_settings(&settings.hotkeys);
             let dpi_warning = (!win32::dpi::is_per_monitor_v2())
                 .then(|| "DPI awareness is not Per-Monitor-V2: overlay placement may be off".to_string());

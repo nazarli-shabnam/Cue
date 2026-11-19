@@ -13,6 +13,12 @@ export interface Content {
   code: Code | null;
 }
 
+export interface Line {
+  who: "me" | "remote";
+  text: string;
+  isFinal: boolean;
+}
+
 export interface TutorView {
   step: number;
   total: number;
@@ -25,6 +31,7 @@ export interface HudState {
   mode: Mode;
   listening: boolean;
   transcriptLine: string;
+  lines: Line[];
   content: Content;
   warning: string | null;
   toast: string | null;

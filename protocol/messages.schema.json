@@ -8,7 +8,8 @@
     { "$ref": "#/$defs/Request" },
     { "$ref": "#/$defs/Result" },
     { "$ref": "#/$defs/Error" },
-    { "$ref": "#/$defs/Cancelled" }
+    { "$ref": "#/$defs/Cancelled" },
+    { "$ref": "#/$defs/Event" }
   ],
   "$defs": {
     "Hello": {
@@ -67,6 +68,18 @@
         "message": { "type": "string" }
       },
       "required": ["type", "id", "code", "message"],
+      "additionalProperties": false
+    },
+    "Event": {
+      "title": "Event",
+      "description": "Pushed by the sidecar, not tied to a request. transcript payload: {channel: me|remote, line_id: int, text, final: bool, t_ms: int}. audio_status payload: {state: loading|listening|stopped|error, mic?: string, loopback?: string, message?: string}.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "event" },
+        "kind": { "enum": ["transcript", "audio_status"] },
+        "payload": { "type": "object" }
+      },
+      "required": ["type", "kind", "payload"],
       "additionalProperties": false
     },
     "Cancelled": {

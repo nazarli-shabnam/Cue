@@ -46,6 +46,19 @@ export function Card({ s }: { s: HudState }) {
       >
         {s.warning && <p className="mb-2 text-[11px] text-amber-300">{s.warning}</p>}
 
+        {s.lines.length > 0 && (
+          <div className="mb-2 space-y-0.5 text-[12px] leading-snug">
+            {s.lines.slice(-4).map((l, i) => (
+              <p key={i} className={l.isFinal ? "text-white/70" : "text-white/45"}>
+                <span className={l.who === "me" ? "text-indigo-300" : "text-emerald-300"}>
+                  {l.who === "me" ? "Me" : "Remote"}
+                </span>{" "}
+                {l.text}
+              </p>
+            ))}
+          </div>
+        )}
+
         {typing && (
           <input
             ref={input}

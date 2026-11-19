@@ -10,24 +10,24 @@ from websockets.asyncio.server import Server, ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
 from . import __version__
-from .protocol import Cancelled, Code, Error, Hello, HelloOk, Request, Result
-
-Handler = Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]
+from .audio import handlers as audio_handlers
+from .protocol import Cancelled, Code, Error, Event, Hello, HelloOk, Kind, Request, Result
 
 AUTH_FAILED = 4401
 HELLO_TIMEOUT_S = 5.0
 
 
-async def ping(payload: dict[str, Any]) -> dict[str, Any]:
+async def ping(session: "Session", payload: dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
-async def echo(payload: dict[str, Any]) -> dict[str, Any]:
+async def echo(session: "Session", payload: dict[str, Any]) -> dict[str, Any]:
     await asyncio.sleep(float(payload.get("delay_ms", 0)) / 1000)
     return payload
 
 
-HANDLERS: dict[str, Handler] = {"ping": ping, "echo": echo}
+Handler = Callable[["Session", dict[str, Any]], Awaitable[dict[str, Any]]]
+HANDLERS: dict[str, Handler] = {"ping": ping, "echo": echo, **audio_handlers.HANDLERS}
 
 
 def _dump(msg: Any) -> str:
@@ -40,7 +40,16 @@ class Session:
     def __init__(self, ws: ServerConnection, handlers: dict[str, Handler]):
         self.ws = ws
         self.handlers = handlers
+        self._loop = asyncio.get_running_loop()
         self.running: dict[str, tuple[str, asyncio.Task]] = {}
+        self.on_close: list[Callable[[], None]] = []  # e.g. stop the audio pipeline with the connection
+        self.state: dict[str, Any] = {}  # per-connection handler state
+
+    def emit(self, kind: str, payload: dict[str, Any]) -> None:
+        """Push an event. Safe to call from other threads."""
+        loop = self._loop
+        msg = Event(type="event", kind=Kind(kind), payload=payload)
+        loop.call_soon_threadsafe(lambda: asyncio.ensure_future(self.send(msg)))
 
     async def send(self, msg: Any) -> None:
         try:
@@ -63,7 +72,7 @@ class Session:
 
     async def _run(self, req: Request, handler: Handler) -> None:
         try:
-            out = await handler(req.payload or {})
+            out = await handler(self, req.payload or {})
         except asyncio.CancelledError:
             raise
         except Exception as e:  # a handler bug must not kill the connection
@@ -79,6 +88,9 @@ class Session:
         for _, task in self.running.values():
             task.cancel()
         self.running.clear()
+        for fn in self.on_close:
+            fn()
+        self.on_close.clear()
 
 
 async def _authenticate(ws: ServerConnection, token: str) -> bool:

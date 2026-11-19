@@ -3,7 +3,7 @@
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
-  & .\.venv\Scripts\python.exe -m PyInstaller --noconfirm --onedir --console --name cue-sidecar --contents-directory _lib entry.py
+  & .\.venv\Scripts\python.exe -m PyInstaller --noconfirm --onedir --console --name cue-sidecar --contents-directory _lib --collect-all moonshine_voice --collect-all pyaudiowpatch entry.py
   if ($LASTEXITCODE) { throw 'PyInstaller failed' }
   $dir = Join-Path $PSScriptRoot 'dist\cue-sidecar'
   $mb = [math]::Round((Get-ChildItem $dir -Recurse | Measure-Object Length -Sum).Sum / 1MB, 1)
