@@ -44,6 +44,17 @@ A built-in `Notepad basics` sample ships with the app. Add your own as `*.json` 
 ```
 `window` targets are `[x, y, w, h]` in DIPs from the window's top-left (optional `anchor`: `top-right`, `bottom-left`, `bottom-right`, `center`), so they survive moving, resizing and DPI changes; without `window`, `rect` is absolute physical pixels. `verify\make-tutorial.ps1` builds click steps from UI Automation element names. Debug builds accept `CUE_TUTORIAL=<file>` to start one at launch. The tray list is read at startup, so restart after adding a file; unreadable files are reported by the amber `!` on the pill.
 
+## Sidecar
+A Python process (`ml-sidecar/`) that Rust launches under a Job Object (it dies with the app) and talks to over a local WebSocket: `127.0.0.1`, random port, and a per-launch token that is passed on stdin, never on the command line. If it is missing or crashes, the app keeps working, the pill shows `!`, and it is restarted with backoff. Messages are defined in `protocol/messages.schema.json`; edit that first, then run `protocol\gen.ps1` to regenerate `src/shared/protocol.ts` and `ml-sidecar/cue_sidecar/protocol.py`.
+```powershell
+uv venv --python 3.12 ml-sidecar\.venv
+uv pip install --python ml-sidecar\.venv\Scripts\python.exe -r ml-sidecarequirements.txt
+ml-sidecar\.venv\Scripts\python.exe -m pytest ml-sidecar                  # sidecar tests
+powershell -File ml-sidecar\build.ps1                                      # packaged build (PyInstaller --onedir), prints size and cold start
+powershell -File protocol\gen.ps1 -Check                                   # fails if generated types are stale
+```
+Debug builds run the sidecar from `ml-sidecar\.venv`; a `cue-sidecar\cue-sidecar.exe` next to `cue.exe` takes precedence. `CUE_SIDECAR_PROBE=<n>` (debug only) logs ping round-trip percentiles.
+
 ## Test
 ```powershell
 cd src-tauri; cargo test --lib; cd ..                      # unit tests
@@ -51,16 +62,18 @@ pnpm typecheck
 # with `pnpm tauri dev` running:
 powershell -STA -NoProfile -ExecutionPolicy Bypass -File verify\run-m1-checks.ps1   # drives the real hotkeys
 powershell -STA -NoProfile -ExecutionPolicy Bypass -File verify\run-m2-checks.ps1   # tutorial verification vs a test window; needs: pnpm exec vite build; cd src-tauri; cargo build --features tauri/custom-protocol
+powershell -NoProfile -File verify\run-m3-checks.ps1 [-Packaged]                    # sidecar: round trip, cancel-older, restart, no orphan after kill; same embedded build
 powershell -NoProfile -File verify\measure-ram.ps1                                  # needs an embedded build, see script header
 ```
 Debug builds can set `CUE_UNPROTECTED=1` to turn capture protection off for screenshots (the HUD is otherwise invisible to capture).
 
 ## Done
+- **M3** sidecar skeleton: authenticated local WebSocket, schema-first protocol, cancel-older requests, Job Object lifetime, supervised restart, PyInstaller `--onedir` build.
 - **M0** spike (`spikes/m0-stealth`): capture-excluded, non-activating HUD; click-through canvas; physical-pixel accuracy.
 - **M2** step verification: tutorials with click/hotkey steps, global hooks that never swallow input, window-relative targets, ring/badge overlay. 15 live checks pass (p95 hook-to-ring about 1-2 ms in a debug build).
 - **M1** shell: pill/card HUD, hotkeys (always-on + card-only), Quick Type with focus restore, tray, settings, lazy Tutor canvas, re-assert on display change. 11 unit tests and 12 live checks pass.
 
 ## To do
 - Manual checks: OBS, Zoom/Teams, other display scales, mixed-DPI, sleep/resume, monitor plug/unplug, 3 repeat RAM runs on a release build.
-- M3 sidecar, M4 audio transcription, M5 LLM answers.
+- M4 audio transcription, M5 LLM answers.
 - M6-M8 UI grounding model (UIA first, fine-tuned Florence-2), M9 tutorial-to-overlay, M10 packaging.

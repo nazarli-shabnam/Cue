@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CueMessage",
+  "description": "Every text frame between the Rust hub and the Python sidecar. Binary frames (audio/images) are raw and are not described here. Edit this file first; run protocol/gen.ps1 to regenerate the TS and Python types.",
+  "oneOf": [
+    { "$ref": "#/$defs/Hello" },
+    { "$ref": "#/$defs/HelloOk" },
+    { "$ref": "#/$defs/Request" },
+    { "$ref": "#/$defs/Result" },
+    { "$ref": "#/$defs/Error" },
+    { "$ref": "#/$defs/Cancelled" }
+  ],
+  "$defs": {
+    "Hello": {
+      "title": "Hello",
+      "description": "First frame from the client. Anything else, or a wrong token, closes the socket with code 4401.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "hello" },
+        "token": { "type": "string", "minLength": 16 }
+      },
+      "required": ["type", "token"],
+      "additionalProperties": false
+    },
+    "HelloOk": {
+      "title": "HelloOk",
+      "type": "object",
+      "properties": {
+        "type": { "const": "hello_ok" },
+        "version": { "type": "string" }
+      },
+      "required": ["type", "version"],
+      "additionalProperties": false
+    },
+    "Request": {
+      "title": "Request",
+      "description": "A newer request of the same kind cancels the older one that is still running.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "request" },
+        "id": { "type": "string", "minLength": 1 },
+        "kind": { "type": "string", "minLength": 1 },
+        "payload": { "type": "object" }
+      },
+      "required": ["type", "id", "kind"],
+      "additionalProperties": false
+    },
+    "Result": {
+      "title": "Result",
+      "type": "object",
+      "properties": {
+        "type": { "const": "result" },
+        "id": { "type": "string" },
+        "kind": { "type": "string" },
+        "payload": { "type": "object" }
+      },
+      "required": ["type", "id", "kind"],
+      "additionalProperties": false
+    },
+    "Error": {
+      "title": "Error",
+      "type": "object",
+      "properties": {
+        "type": { "const": "error" },
+        "id": { "type": "string" },
+        "code": { "enum": ["bad_request", "unknown_kind", "internal"] },
+        "message": { "type": "string" }
+      },
+      "required": ["type", "id", "code", "message"],
+      "additionalProperties": false
+    },
+    "Cancelled": {
+      "title": "Cancelled",
+      "description": "The request was superseded by a newer one of the same kind.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "cancelled" },
+        "id": { "type": "string" },
+        "kind": { "type": "string" }
+      },
+      "required": ["type", "id", "kind"],
+      "additionalProperties": false
+    }
+  }
+}
