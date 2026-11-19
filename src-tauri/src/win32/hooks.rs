@@ -162,8 +162,18 @@ impl Hooks {
             let mut kb: Option<HHOOK> = None;
             while GetMessageW(&mut msg, None, 0, 0).as_bool() {
                 match msg.message {
-                    CMD_KEYBOARD_ON if kb.is_none() => kb = install(WH_KEYBOARD_LL.0, keyboard_proc),
-                    CMD_KEYBOARD_OFF => unhook(&mut kb),
+                    CMD_KEYBOARD_ON if kb.is_none() => {
+                        kb = install(WH_KEYBOARD_LL.0, keyboard_proc);
+                        #[cfg(debug_assertions)]
+                        eprintln!("[cue] keyboard hook on");
+                    }
+                    CMD_KEYBOARD_OFF => {
+                        if kb.is_some() {
+                            #[cfg(debug_assertions)]
+                            eprintln!("[cue] keyboard hook off");
+                        }
+                        unhook(&mut kb);
+                    }
                     CMD_MOUSE_REINSTALL => {
                         unhook(&mut mouse);
                         mouse = install(WH_MOUSE_LL.0, mouse_proc);

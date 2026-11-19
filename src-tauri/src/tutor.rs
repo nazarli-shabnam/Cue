@@ -263,6 +263,11 @@ impl ClickTracker {
     pub fn reset(&mut self) {
         self.down_inside = false;
     }
+
+    /// A valid click is in progress (button went down inside the target).
+    pub fn is_pressed(&self) -> bool {
+        self.down_inside
+    }
 }
 
 // ---- hotkey verification -------------------------------------------------------------------------------------
@@ -432,6 +437,16 @@ mod tests {
     fn up_without_matching_down_never_counts() {
         let mut t = ClickTracker::default();
         assert!(!t.on_event(Edge::Up, Button::Left, Button::Left, true));
+    }
+
+    #[test]
+    fn is_pressed_tracks_a_click_in_progress() {
+        let mut t = ClickTracker::default();
+        assert!(!t.is_pressed());
+        t.on_event(Edge::Down, Button::Left, Button::Left, true);
+        assert!(t.is_pressed());
+        t.on_event(Edge::Up, Button::Left, Button::Left, true);
+        assert!(!t.is_pressed());
     }
 
     #[test]

@@ -9,7 +9,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetAncestor, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, WindowFromPoint, GA_ROOT,
+    EnumWindows, GetAncestor, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, WindowFromPoint, GA_ROOT,
 };
 
 fn exe_name(h: HWND) -> Option<String> {
@@ -67,6 +67,12 @@ pub fn find_window(m: &WindowMatch) -> Option<isize> {
         let _ = EnumWindows(Some(visit), LPARAM(&mut s as *mut _ as isize));
     }
     (s.found != 0).then_some(s.found)
+}
+
+/// Still a window we can point at: exists, visible and not minimised.
+pub fn is_usable(raw: isize) -> bool {
+    let h = HWND(raw as *mut c_void);
+    unsafe { IsWindow(Some(h)).as_bool() && IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() }
 }
 
 /// Visible frame (without the invisible resize border) and DPI of a window.

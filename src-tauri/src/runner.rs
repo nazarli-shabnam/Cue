@@ -58,7 +58,7 @@ fn resolve(t: &Target, cache: &mut Option<(WindowMatch, isize)>) -> Resolved {
     };
     let cached = cache
         .as_ref()
-        .filter(|(cm, _)| cm == m)
+        .filter(|(cm, h)| cm == m && target::is_usable(*h))
         .and_then(|(_, h)| target::frame(*h).map(|f| (*h, f)));
     let found = cached.or_else(|| target::find_window(m).and_then(|h| target::frame(h).map(|f| (h, f))));
     *cache = found.map(|(h, _)| (m.clone(), h));
@@ -104,6 +104,10 @@ fn show(app: &AppHandle, a: &mut Active) {
     let mut status = a.status.clone();
     match step.target.as_ref().map(|t| resolve(t, &mut a.hwnd)) {
         Some(Resolved::Ready(r, _)) => {
+            #[cfg(debug_assertions)]
+            if a.waiting {
+                eprintln!("[cue] resumed");
+            }
             a.waiting = false;
             if a.last != Some(r) {
                 a.last = Some(r);
@@ -111,6 +115,10 @@ fn show(app: &AppHandle, a: &mut Active) {
             }
         }
         Some(Resolved::Waiting(name)) => {
+            #[cfg(debug_assertions)]
+            if !a.waiting {
+                eprintln!("[cue] waiting for {name}");
+            }
             a.waiting = true;
             a.last = None;
             set_marker(app, None);
@@ -205,7 +213,11 @@ fn on_event(app: &AppHandle, a: &mut Active, ev: InputEvent) -> bool {
     }
 }
 
+/// Ticks (500 ms each) between hook re-installs; covers resume from sleep and silently dropped hooks.
+const WATCHDOG_TICKS: u32 = 60;
+
 fn consume(app: AppHandle, rx: Receiver<InputEvent>) {
+    let mut idle_ticks = 0u32;
     loop {
         let ev = rx.recv_timeout(Duration::from_millis(500));
         if matches!(ev, Err(RecvTimeoutError::Disconnected)) {
@@ -219,6 +231,11 @@ fn consume(app: AppHandle, rx: Receiver<InputEvent>) {
                 Ok(e) => on_event(&app, a, e),
                 Err(_) => {
                     // tick: notice the target window closing/returning/moving
+                    idle_ticks += 1;
+                    if idle_ticks >= WATCHDOG_TICKS && !a.tracker.is_pressed() {
+                        idle_ticks = 0;
+                        a.hooks.reinstall_mouse();
+                    }
                     let has_target = a.session.current().is_some_and(|s| s.target.is_some());
                     if has_target {
                         show(&app, a);

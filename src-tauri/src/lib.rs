@@ -70,7 +70,13 @@ pub fn run() {
             let (keymap, key_warnings) = Keymap::from_settings(&settings.hotkeys);
             let dpi_warning = (!win32::dpi::is_per_monitor_v2())
                 .then(|| "DPI awareness is not Per-Monitor-V2: overlay placement may be off".to_string());
-            let warning = [settings_warning, dpi_warning, (!key_warnings.is_empty()).then(|| key_warnings.join("; "))]
+            let tutorial_warnings = tutorials::list(&app.path().app_config_dir()?.join("tutorials")).1;
+            let warning = [
+                settings_warning,
+                dpi_warning,
+                (!key_warnings.is_empty()).then(|| key_warnings.join("; ")),
+                (!tutorial_warnings.is_empty()).then(|| format!("Tutorials skipped: {}", tutorial_warnings.join("; "))),
+            ]
                 .into_iter()
                 .flatten()
                 .collect::<Vec<_>>();

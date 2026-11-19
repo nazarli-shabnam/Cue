@@ -42,7 +42,7 @@ A built-in `Notepad basics` sample ships with the app. Add your own as `*.json` 
     { "instruction": "Press Ctrl+S to save", "expect": { "kind": "hotkey", "keys": "Ctrl+S" } }
   ] }
 ```
-`window` targets are `[x, y, w, h]` in DIPs from the window's top-left (optional `anchor`: `top-right`, `bottom-left`, `bottom-right`, `center`), so they survive moving, resizing and DPI changes; without `window`, `rect` is absolute physical pixels. `verify\make-tutorial.ps1` builds click steps from UI Automation element names. Debug builds accept `CUE_TUTORIAL=<file>` to start one at launch.
+`window` targets are `[x, y, w, h]` in DIPs from the window's top-left (optional `anchor`: `top-right`, `bottom-left`, `bottom-right`, `center`), so they survive moving, resizing and DPI changes; without `window`, `rect` is absolute physical pixels. `verify\make-tutorial.ps1` builds click steps from UI Automation element names. Debug builds accept `CUE_TUTORIAL=<file>` to start one at launch. The tray list is read at startup, so restart after adding a file; unreadable files are reported by the amber `!` on the pill.
 
 ## Test
 ```powershell
