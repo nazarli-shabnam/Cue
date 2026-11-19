@@ -5,6 +5,7 @@ mod hotkeys;
 mod hud;
 mod runner;
 mod settings;
+mod sidecar;
 mod tray;
 mod tutor;
 mod tutorials;
@@ -86,6 +87,7 @@ pub fn run() {
             app.manage(keymap.clone());
             app.manage(AppState::new(settings, settings_warning, std::mem::take(&mut hud)));
             handle.plugin(hotkeys::plugin(keymap.clone()))?;
+            app.manage(sidecar::start(&handle));
             keymap.register_always(&handle);
 
             windows::create_hud(&handle)?;

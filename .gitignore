@@ -11,3 +11,11 @@ spikes/*/src-tauri/gen/
 docs/
 **/RESULTS.md
 **/*-RESULTS.md
+
+# sidecar
+ml-sidecar/.venv/
+ml-sidecar/build/
+ml-sidecar/dist/
+__pycache__/
+.pytest_cache/
+*.spec

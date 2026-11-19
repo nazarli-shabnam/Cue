@@ -22,6 +22,8 @@ pub struct AppState {
     pub visible: AtomicBool,
     /// Running tutorial, if any (see runner.rs).
     pub tutor: Mutex<Option<crate::runner::Active>>,
+    /// Set while the Python sidecar is down (see sidecar.rs).
+    pub sidecar_warning: Mutex<Option<String>>,
 }
 
 impl AppState {
@@ -34,6 +36,7 @@ impl AppState {
             card_height: Mutex::new(160.0),
             visible: AtomicBool::new(true),
             tutor: Mutex::new(None),
+            sidecar_warning: Mutex::new(None),
         }
     }
 }
@@ -88,8 +91,14 @@ fn sync(app: &AppHandle, old: &HudState, new: &HudState) {
 /// Combine settings problems and hotkey conflicts into the persistent warning shown by the HUD.
 pub fn refresh_warning(app: &AppHandle) {
     let st = app.state::<AppState>();
-    let parts: Vec<String> =
-        [st.settings_warning.clone(), app.state::<Arc<Keymap>>().failure_text()].into_iter().flatten().collect();
+    let parts: Vec<String> = [
+        st.settings_warning.clone(),
+        app.state::<Arc<Keymap>>().failure_text(),
+        st.sidecar_warning.lock().unwrap().clone(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     let text = if parts.is_empty() { None } else { Some(parts.join("; ")) };
     #[cfg(debug_assertions)]
     if let Some(t) = &text {
@@ -102,6 +111,11 @@ pub fn refresh_warning(app: &AppHandle) {
         s.warning = text;
         true
     });
+}
+
+pub fn set_sidecar_warning(app: &AppHandle, text: Option<String>) {
+    *app.state::<AppState>().sidecar_warning.lock().unwrap() = text;
+    refresh_warning(app);
 }
 
 pub(crate) fn flash(app: &AppHandle, text: &str) {

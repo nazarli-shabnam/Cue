@@ -41,7 +41,8 @@ Topology: `React <-(Tauri commands/events)-> Rust <-(WebSocket)-> Python sidecar
 - Tutor checks (embedded debug build, starts cue itself): `pnpm exec vite build; cd src-tauri; cargo build --features tauri/custom-protocol`, then `powershell -STA -NoProfile -ExecutionPolicy Bypass -File verify\run-m2-checks.ps1`. Debug-only `CUE_TUTORIAL=<file>` starts a tutorial at launch.
 - Live checks (app running): `powershell -STA -NoProfile -ExecutionPolicy Bypass -File verify\run-m1-checks.ps1`. RAM: `verify\measure-ram.ps1`.
 - Debug-only: `CUE_UNPROTECTED=1` disables capture protection so screenshots can be taken.
-- Sidecar and eval commands are added with M3/M6.
+- Sidecar: `uv venv --python 3.12 ml-sidecar\.venv`, `uv pip install --python ml-sidecar\.venv\Scripts\python.exe -r ml-sidecarequirements.txt`; tests `ml-sidecar\.venv\Scripts\python.exe -m pytest ml-sidecar`; package `powershell -File ml-sidecar\build.ps1`; live checks `verify\run-m3-checks.ps1 [-Packaged]` (same embedded build as M2). After editing `protocol/messages.schema.json` run `protocol\gen.ps1` (CI-style: `-Check`). Debug-only `CUE_SIDECAR_PROBE=<n>`.
+- Sidecar supervisor (`sidecar.rs`): token goes over stdin, never argv/env/logs; child lives in a Job Object (`win32/job.rs`); dev venv's `python.exe` is a launcher that spawns the real interpreter, so process checks look at the whole subtree. Eval commands are added with M6.
 
 ## Docs policy
 - Everything under `docs/` is gitignored: design docs, plans, `docs/results/` (test results), machine specs and budgets. Never commit it, and never put hardware specs, usernames or local paths in tracked files, commit messages or PR text.
