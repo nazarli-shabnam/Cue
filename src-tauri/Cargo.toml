@@ -30,6 +30,6 @@ features = [
   "Wdk_System_SystemServices",
 ]
 
-# Smaller debug info = faster links on this 8 GB machine.
+# Smaller debug info = faster links on low-RAM machines.
 [profile.dev]
 debug = "line-tables-only"
