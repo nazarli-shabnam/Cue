@@ -50,7 +50,7 @@ cd src-tauri; cargo test --lib; cd ..                      # unit tests
 pnpm typecheck
 # with `pnpm tauri dev` running:
 powershell -STA -NoProfile -ExecutionPolicy Bypass -File verify\run-m1-checks.ps1   # drives the real hotkeys
-powershell -STA -NoProfile -ExecutionPolicy Bypass -File verifyun-m2-checks.ps1   # tutorial verification vs a test window; needs: pnpm exec vite build; cd src-tauri; cargo build --features tauri/custom-protocol
+powershell -STA -NoProfile -ExecutionPolicy Bypass -File verify\run-m2-checks.ps1   # tutorial verification vs a test window; needs: pnpm exec vite build; cd src-tauri; cargo build --features tauri/custom-protocol
 powershell -NoProfile -File verify\measure-ram.ps1                                  # needs an embedded build, see script header
 ```
 Debug builds can set `CUE_UNPROTECTED=1` to turn capture protection off for screenshots (the HUD is otherwise invisible to capture).

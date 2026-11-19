@@ -38,7 +38,7 @@ Topology: `React <-(Tauri commands/events)-> Rust <-(WebSocket)-> Python sidecar
 
 ## Commands
 - Run: `pnpm install && pnpm tauri dev`. Typecheck: `pnpm typecheck`. Unit tests: `cd src-tauri && cargo test --lib`.
-- Tutor checks (embedded debug build, starts cue itself): `pnpm exec vite build; cd src-tauri; cargo build --features tauri/custom-protocol`, then `powershell -STA -NoProfile -ExecutionPolicy Bypass -File verifyun-m2-checks.ps1`. Debug-only `CUE_TUTORIAL=<file>` starts a tutorial at launch.
+- Tutor checks (embedded debug build, starts cue itself): `pnpm exec vite build; cd src-tauri; cargo build --features tauri/custom-protocol`, then `powershell -STA -NoProfile -ExecutionPolicy Bypass -File verify\run-m2-checks.ps1`. Debug-only `CUE_TUTORIAL=<file>` starts a tutorial at launch.
 - Live checks (app running): `powershell -STA -NoProfile -ExecutionPolicy Bypass -File verify\run-m1-checks.ps1`. RAM: `verify\measure-ram.ps1`.
 - Debug-only: `CUE_UNPROTECTED=1` disables capture protection so screenshots can be taken.
 - Sidecar and eval commands are added with M3/M6.
