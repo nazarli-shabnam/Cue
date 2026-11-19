@@ -5,7 +5,7 @@ Lightweight Windows desktop AI assistant:
 1. **Stealth Copilot:** capture-invisible, non-focus-stealing HUD that transcribes live audio (mic = "Me", system loopback = "Remote") and gives instant answers/code.
 2. **Visual Tutor:** cursor-following badge + click-through overlay drawing target rings/arrows; verifies the user's click inside the target `[x1,y1,x2,y2]` and auto-advances multi-step tutorials. Priority 1 = step verification. Priority 2 = tutorial URL -> live overlay.
 
-Design rationale and milestones: `docs/superpowers/specs/2026-11-18-cue-architecture-design.md`.
+Design rationale, milestones, plans and test results live in local-only `docs/` (gitignored, never published).
 
 ## Architecture
 Topology: `React <-(Tauri commands/events)-> Rust <-(WebSocket)-> Python sidecar`. **The webview never connects to the sidecar.**
@@ -40,3 +40,7 @@ Topology: `React <-(Tauri commands/events)-> Rust <-(WebSocket)-> Python sidecar
 - Live checks (app running): `powershell -STA -NoProfile -ExecutionPolicy Bypass -File verify\run-m1-checks.ps1`. RAM: `verify\measure-ram.ps1`.
 - Debug-only: `CUE_UNPROTECTED=1` disables capture protection so screenshots can be taken.
 - Sidecar and eval commands are added with M3/M6.
+
+## Docs policy
+- Everything under `docs/` is gitignored: design docs, plans, `docs/results/` (test results), machine specs and budgets. Never commit it, and never put hardware specs, usernames or local paths in tracked files, commit messages or PR text.
+- Tracked docs are only `README.md` and this file. Results files (`*RESULTS.md`) are ignored by pattern.

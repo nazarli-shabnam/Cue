@@ -5,6 +5,7 @@ mod hotkeys;
 mod hud;
 mod settings;
 mod tray;
+mod tutor;
 mod win32;
 mod windows;
 
