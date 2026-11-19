@@ -20,6 +20,8 @@ pub struct AppState {
     /// Last card height reported by the webview, logical px.
     pub card_height: Mutex<f64>,
     pub visible: AtomicBool,
+    /// Running tutorial, if any (see runner.rs).
+    pub tutor: Mutex<Option<crate::runner::Active>>,
 }
 
 impl AppState {
@@ -31,12 +33,13 @@ impl AppState {
             prev_fg: AtomicIsize::new(0),
             card_height: Mutex::new(160.0),
             visible: AtomicBool::new(true),
+            tutor: Mutex::new(None),
         }
     }
 }
 
 /// Apply `f` to the state; if it reports a change, run the side effects. Returns whether anything changed.
-fn mutate(app: &AppHandle, f: impl FnOnce(&mut HudState) -> bool) -> bool {
+pub(crate) fn mutate(app: &AppHandle, f: impl FnOnce(&mut HudState) -> bool) -> bool {
     let st = app.state::<AppState>();
     let (old, new) = {
         let mut g = st.hud.lock().unwrap();
@@ -101,7 +104,7 @@ pub fn refresh_warning(app: &AppHandle) {
     });
 }
 
-fn flash(app: &AppHandle, text: &str) {
+pub(crate) fn flash(app: &AppHandle, text: &str) {
     let t = text.to_string();
     mutate(app, |s| {
         s.toast = Some(t.clone());
@@ -126,6 +129,13 @@ fn visible(app: &AppHandle) -> bool {
 }
 
 pub fn dispatch(app: &AppHandle, action: Action) {
+    // session keys work even while the HUD is hidden: they are only claimed during a session
+    match action {
+        Action::TutorNext => return crate::runner::navigate(app, true),
+        Action::TutorBack => return crate::runner::navigate(app, false),
+        Action::TutorStop => return crate::runner::stop(app, Some("Tutorial stopped")),
+        _ => {}
+    }
     if !visible(app) {
         return; // hidden HUD ignores hotkeys
     }
@@ -138,6 +148,7 @@ pub fn dispatch(app: &AppHandle, action: Action) {
         Action::ScrollUp => scroll(app, -1),
         Action::ScrollDown => scroll(app, 1),
         Action::CopyCode => copy_code(app),
+        Action::TutorNext | Action::TutorBack | Action::TutorStop => {}
     }
 }
 

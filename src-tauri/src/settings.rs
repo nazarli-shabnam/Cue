@@ -11,6 +11,10 @@ pub struct Hotkeys {
     pub scroll_up: String,
     pub scroll_down: String,
     pub copy_code: String,
+    /// Claimed only while a tutorial runs.
+    pub tutor_next: String,
+    pub tutor_back: String,
+    pub tutor_stop: String,
 }
 
 impl Default for Hotkeys {
@@ -22,6 +26,9 @@ impl Default for Hotkeys {
             scroll_up: "Ctrl+Alt+Up".into(),
             scroll_down: "Ctrl+Alt+Down".into(),
             copy_code: "Ctrl+Shift+C".into(),
+            tutor_next: "Ctrl+Alt+Right".into(),
+            tutor_back: "Ctrl+Alt+Left".into(),
+            tutor_stop: "Ctrl+Alt+Backspace".into(),
         }
     }
 }

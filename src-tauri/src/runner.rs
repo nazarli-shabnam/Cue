@@ -1,0 +1,296 @@
+//! Runs a tutorial: global hooks feed events to one consumer thread, which hit-tests them against the current
+//! step, advances the session and tells the canvas and HUD. Hooks never block or swallow input (see win32/hooks.rs).
+use crate::ctl::{self, AppState};
+use crate::hotkeys::Keymap;
+use crate::hud::{Mode, TutorView};
+use crate::tutor::{parse_chord, resolve_rect, Button, ClickTracker, Edge, Expect, Rect, Session, Step, Target};
+use crate::tutorials;
+use crate::win32::hooks::{self, Hooks, InputEvent};
+use crate::win32::target;
+use serde::Serialize;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, Manager};
+
+const NOT_QUITE: &str = "Not quite, click inside the ring";
+
+pub struct Active {
+    session: Session,
+    hooks: Hooks,
+    tracker: ClickTracker,
+    /// The target window is missing (closed/minimised); the ring is hidden until it returns.
+    waiting: bool,
+    /// Last ring sent to the canvas, to re-sync only when the window moved.
+    last: Option<Rect>,
+    /// Feedback line for the pill (cleared at each step start).
+    status: Option<String>,
+}
+
+/// Physical-pixel ring + step number, as the canvas draws it.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
+struct Marker {
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    step: usize,
+}
+
+/// Latest marker, re-sent when a canvas finishes loading (it may be created after the first emit).
+static MARKER: Mutex<Option<Marker>> = Mutex::new(None);
+
+enum Resolved {
+    Ready(Rect, Option<isize>),
+    Waiting(String),
+}
+
+fn resolve(t: &Target) -> Resolved {
+    let Some(m) = &t.window else {
+        let r = t.rect;
+        return Resolved::Ready(Rect::new(r[0] as i32, r[1] as i32, r[2] as i32, r[3] as i32), None);
+    };
+    match target::find_window(m).and_then(|h| target::frame(h).map(|f| (h, f))) {
+        Some((h, (frame, dpi))) => Resolved::Ready(resolve_rect(frame, dpi, t.anchor, t.rect), Some(h)),
+        None => Resolved::Waiting(m.exe.clone().or_else(|| m.title.clone()).unwrap_or_default()),
+    }
+}
+
+fn set_marker(app: &AppHandle, m: Option<Marker>) {
+    *MARKER.lock().unwrap() = m;
+    match m {
+        Some(m) => {
+            let _ = app.emit("render-target", m);
+        }
+        None => {
+            let _ = app.emit("clear-target", ());
+        }
+    }
+}
+
+/// Canvas finished loading: give it the current ring.
+pub fn resend_marker(app: &AppHandle) {
+    let m = *MARKER.lock().unwrap();
+    if let Some(m) = m {
+        let _ = app.emit("render-target", m);
+    }
+}
+
+/// Resolve the current step's target, update the ring and the pill. The status line is replaced by "Waiting for ..." while the target is missing.
+fn show(app: &AppHandle, a: &mut Active) {
+    let Some(step) = a.session.current() else { return };
+    let (instruction, step_no, total) = (step.instruction.clone(), a.session.index() + 1, a.session.total());
+    let mut status = a.status.clone();
+    match step.target.as_ref().map(resolve) {
+        Some(Resolved::Ready(r, _)) => {
+            a.waiting = false;
+            if a.last != Some(r) {
+                a.last = Some(r);
+                set_marker(app, Some(Marker { x: r.x, y: r.y, w: r.w, h: r.h, step: step_no }));
+            }
+        }
+        Some(Resolved::Waiting(name)) => {
+            a.waiting = true;
+            a.last = None;
+            set_marker(app, None);
+            status = Some(format!("Waiting for {name}"));
+        }
+        None => {
+            a.waiting = false;
+            a.last = None;
+            set_marker(app, None);
+        }
+    }
+    let view = Some(TutorView { step: step_no, total, instruction, status });
+    ctl::mutate(app, |s| {
+        if s.tutor == view {
+            return false;
+        }
+        s.tutor = view;
+        true
+    });
+}
+
+/// Arm the hooks for the current step, then show it. The mouse hook is reinstalled each step because Windows
+/// silently drops a hook that ever times out.
+fn begin_step(app: &AppHandle, a: &mut Active) {
+    a.hooks.reinstall_mouse();
+    a.tracker.reset();
+    let chord = match a.session.current().map(|s| &s.expect) {
+        Some(Expect::Hotkey { keys }) => parse_chord(keys).ok(),
+        _ => None,
+    };
+    a.hooks.expect_chord(chord);
+    a.last = None;
+    a.status = None;
+    show(app, a);
+}
+
+fn click_inside(step: &Step, x: i32, y: i32) -> bool {
+    let Some(t) = &step.target else { return false };
+    match resolve(t) {
+        Resolved::Ready(r, win) => {
+            r.contains(x, y) && win.is_none_or(|w| target::root_window_at(x, y) == Some(w))
+        }
+        Resolved::Waiting(_) => false,
+    }
+}
+
+/// True when the tutorial just finished.
+fn advance(app: &AppHandle, a: &mut Active) -> bool {
+    if let Some(m) = *MARKER.lock().unwrap() {
+        let _ = app.emit("step-verified", m);
+    }
+    if a.session.advance() {
+        return true;
+    }
+    begin_step(app, a);
+    false
+}
+
+fn on_event(app: &AppHandle, a: &mut Active, ev: InputEvent) -> bool {
+    match ev {
+        InputEvent::Mouse { edge, button, x, y, qpc } => {
+            let Some(step) = a.session.current().cloned() else { return false };
+            let Expect::Click { button: want } = step.expect else { return false };
+            let inside = click_inside(&step, x, y);
+            let ok = a.tracker.on_event(edge, button, want, inside);
+            if ok {
+                let done = advance(app, a);
+                #[cfg(debug_assertions)]
+                eprintln!("[cue] hook->emit {} us", hooks::qpc_to_us(hooks::qpc_now() - qpc));
+                #[cfg(not(debug_assertions))]
+                let _ = qpc;
+                return done;
+            }
+            if edge == Edge::Up && button == want {
+                a.last = None; // re-resolve: the window may have moved
+                a.status = Some(NOT_QUITE.into());
+                show(app, a);
+            }
+            false
+        }
+        InputEvent::Chord { qpc } => {
+            if !matches!(a.session.current().map(|s| &s.expect), Some(Expect::Hotkey { .. })) {
+                return false;
+            }
+            let done = advance(app, a);
+            #[cfg(debug_assertions)]
+            eprintln!("[cue] hook->emit {} us", hooks::qpc_to_us(hooks::qpc_now() - qpc));
+            #[cfg(not(debug_assertions))]
+            let _ = qpc;
+            done
+        }
+    }
+}
+
+fn consume(app: AppHandle, rx: Receiver<InputEvent>) {
+    loop {
+        let ev = rx.recv_timeout(Duration::from_millis(500));
+        if matches!(ev, Err(RecvTimeoutError::Disconnected)) {
+            break; // session stopped: Hooks dropped
+        }
+        let finished = {
+            let st = app.state::<AppState>();
+            let mut g = st.tutor.lock().unwrap();
+            let Some(a) = g.as_mut() else { break };
+            match ev {
+                Ok(e) => on_event(&app, a, e),
+                Err(_) => {
+                    // tick: notice the target window closing/returning/moving
+                    let has_target = a.session.current().is_some_and(|s| s.target.is_some());
+                    if has_target {
+                        show(&app, a);
+                    }
+                    false
+                }
+            }
+        };
+        if finished {
+            stop(&app, Some("Tutorial complete"));
+            break;
+        }
+    }
+}
+
+fn tutorials_dir(app: &AppHandle) -> std::path::PathBuf {
+    app.path().app_config_dir().unwrap_or_default().join("tutorials")
+}
+
+pub fn list(app: &AppHandle) -> (Vec<tutorials::Entry>, Vec<String>) {
+    tutorials::list(&tutorials_dir(app))
+}
+
+pub fn start(app: &AppHandle, id: &str) {
+    let loaded = tutorials::load(&tutorials_dir(app), id);
+    start_loaded(app, loaded);
+}
+
+/// Debug only: `CUE_TUTORIAL=<path>`.
+pub fn start_file(app: &AppHandle, path: &std::path::Path) {
+    start_loaded(app, tutorials::load_file(path));
+}
+
+fn start_loaded(app: &AppHandle, loaded: Result<crate::tutor::Tutorial, String>) {
+    stop(app, None); // fully release the previous session's hooks first
+    let tutorial = match loaded {
+        Ok(t) => t,
+        Err(e) => return ctl::flash(app, &e),
+    };
+    let (hooks, rx) = match Hooks::start() {
+        Ok(v) => v,
+        Err(e) => return ctl::flash(app, &e),
+    };
+    let st = app.state::<AppState>();
+    {
+        let mut g = st.tutor.lock().unwrap();
+        let mut a = Active { session: Session::new(tutorial), hooks, tracker: ClickTracker::default(), waiting: false, last: None, status: None };
+        ctl::mutate(app, |s| {
+            let changed = s.mode != Mode::Tutor;
+            s.mode = Mode::Tutor;
+            changed
+        });
+        begin_step(app, &mut a);
+        *g = Some(a);
+    }
+    app.state::<Arc<Keymap>>().sync_tutor_keys(app, true);
+    let a2 = app.clone();
+    std::thread::spawn(move || consume(a2, rx));
+}
+
+/// End the session (no-op when none). Tutor mode stays on.
+pub fn stop(app: &AppHandle, message: Option<&str>) {
+    let active = app.state::<AppState>().tutor.lock().unwrap().take();
+    let Some(active) = active else { return };
+    drop(active); // unhooks both hooks and joins the hook thread, outside the lock
+    #[cfg(debug_assertions)]
+    eprintln!("[cue] tutorial stopped; slowest hook callback {} us", hooks::take_max_callback_us());
+    set_marker(app, None);
+    ctl::mutate(app, |s| s.tutor.take().is_some());
+    app.state::<Arc<Keymap>>().sync_tutor_keys(app, false);
+    if let Some(m) = message {
+        ctl::flash(app, m);
+    }
+}
+
+/// Skip (forward) or go back one step.
+pub fn navigate(app: &AppHandle, forward: bool) {
+    let finished = {
+        let st = app.state::<AppState>();
+        let mut g = st.tutor.lock().unwrap();
+        let Some(a) = g.as_mut() else { return };
+        let done = if forward {
+            a.session.advance()
+        } else {
+            a.session.back();
+            false
+        };
+        if !done {
+            begin_step(app, a);
+        }
+        done
+    };
+    if finished {
+        stop(app, Some("Tutorial complete"));
+    }
+}

@@ -14,6 +14,9 @@ pub enum Action {
     ScrollUp,
     ScrollDown,
     CopyCode,
+    TutorNext,
+    TutorBack,
+    TutorStop,
 }
 
 const ALWAYS_ON: [Action; 3] = [Action::AnswerToggle, Action::QuickType, Action::ModeToggle];
@@ -34,6 +37,9 @@ impl Keymap {
             (Action::ScrollUp, &h.scroll_up),
             (Action::ScrollDown, &h.scroll_down),
             (Action::CopyCode, &h.copy_code),
+            (Action::TutorNext, &h.tutor_next),
+            (Action::TutorBack, &h.tutor_back),
+            (Action::TutorStop, &h.tutor_stop),
         ];
         let mut entries = Vec::new();
         let mut warnings = Vec::new();
@@ -115,6 +121,17 @@ impl Keymap {
             }
         }
     }
+
+    /// Claim skip/back/stop only while a tutorial runs.
+    pub fn sync_tutor_keys(&self, app: &AppHandle, active: bool) {
+        for a in [Action::TutorNext, Action::TutorBack, Action::TutorStop] {
+            if active {
+                self.register(app, a);
+            } else {
+                self.unregister(app, a);
+            }
+        }
+    }
 }
 
 pub fn plugin(keymap: Arc<Keymap>) -> tauri::plugin::TauriPlugin<Wry> {
@@ -137,7 +154,7 @@ mod tests {
     fn default_hotkeys_all_parse() {
         let (km, warnings) = Keymap::from_settings(&Hotkeys::default());
         assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!(km.entries.len(), 6);
+        assert_eq!(km.entries.len(), 9);
     }
 
     #[test]

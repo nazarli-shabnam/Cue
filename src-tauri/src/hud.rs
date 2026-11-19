@@ -30,6 +30,18 @@ pub struct Content {
     pub code: Option<Code>,
 }
 
+/// What the pill shows while a tutorial runs.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TutorView {
+    /// 1-based step number.
+    pub step: usize,
+    pub total: usize,
+    pub instruction: String,
+    /// Feedback such as "Not quite, click inside the ring" or "Waiting for notepad.exe".
+    pub status: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HudState {
@@ -42,6 +54,7 @@ pub struct HudState {
     pub warning: Option<String>,
     /// Short-lived confirmation ("Copied").
     pub toast: Option<String>,
+    pub tutor: Option<TutorView>,
     #[serde(skip)]
     return_to: Phase,
 }
@@ -56,6 +69,7 @@ impl Default for HudState {
             content: Content::default(),
             warning: None,
             toast: None,
+            tutor: None,
             return_to: Phase::Pill,
         }
     }

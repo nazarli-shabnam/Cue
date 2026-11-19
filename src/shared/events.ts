@@ -13,6 +13,13 @@ export interface Content {
   code: Code | null;
 }
 
+export interface TutorView {
+  step: number;
+  total: number;
+  instruction: string;
+  status: string | null;
+}
+
 export interface HudState {
   phase: Phase;
   mode: Mode;
@@ -21,4 +28,5 @@ export interface HudState {
   content: Content;
   warning: string | null;
   toast: string | null;
+  tutor: TutorView | null;
 }

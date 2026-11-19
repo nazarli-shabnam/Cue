@@ -3,9 +3,11 @@ mod ctl;
 mod dev_mock;
 mod hotkeys;
 mod hud;
+mod runner;
 mod settings;
 mod tray;
 mod tutor;
+mod tutorials;
 mod win32;
 mod windows;
 
@@ -38,10 +40,16 @@ fn hud_quick_cancel(app: AppHandle) {
     ctl::quick_type_end(&app, None, true);
 }
 
+/// A canvas window finished loading its listeners: send it the current ring.
+#[tauri::command]
+fn canvas_ready(app: AppHandle) {
+    runner::resend_marker(&app);
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
-        .invoke_handler(tauri::generate_handler![hud_get, hud_resize, hud_quick_submit, hud_quick_cancel])
+        .invoke_handler(tauri::generate_handler![hud_get, hud_resize, hud_quick_submit, hud_quick_cancel, canvas_ready])
         .on_window_event(|window, event| {
             // Clicking away from Quick Type cancels it; the user already chose a new focus, so don't steal it back.
             if let (WindowEvent::Focused(false), "hud") = (event, window.label()) {
@@ -89,6 +97,10 @@ pub fn run() {
                 }
             });
             ctl::refresh_warning(&handle);
+            #[cfg(debug_assertions)]
+            if let Some(p) = std::env::var_os("CUE_TUTORIAL") {
+                runner::start_file(&handle, std::path::Path::new(&p));
+            }
             Ok(())
         })
         .run(tauri::generate_context!())

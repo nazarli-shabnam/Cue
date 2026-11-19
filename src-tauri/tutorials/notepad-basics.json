@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "title": "Notepad basics",
+  "steps": [
+    {
+      "instruction": "Click the File menu",
+      "hint": "top-left of the Notepad window",
+      "target": { "window": { "exe": "notepad.exe" }, "rect": [8, 34, 44, 28] },
+      "expect": { "kind": "click", "button": "left" }
+    },
+    {
+      "instruction": "Press Ctrl+S to save",
+      "expect": { "kind": "hotkey", "keys": "Ctrl+S" }
+    }
+  ]
+}
