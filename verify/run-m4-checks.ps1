@@ -86,7 +86,10 @@ Check 'idle listening (noise floor) <= 10% of one core' ($r2.Cpu -le 10) "avg $(
 Check 'no transcript lines from noise' (-not ($r2.Text -match 'transcript (final|interim)'))
 
 if ($Packaged -and (Test-Path $bundle)) { Start-Sleep -Milliseconds 500; Remove-Item -Recurse -Force $bundle -ErrorAction SilentlyContinue }
-# Round 3: the Ctrl+Alt+L hotkey starts and stops listening (no CUE_AUTOLISTEN)
+# Round 3: a user-bound Ctrl+Alt+L hotkey starts and stops listening (no CUE_AUTOLISTEN). It is unbound by default (the HUD has a
+# button), so this round uses a throwaway config folder that binds it.
+$cfg = Join-Path $OutDir 'config'; New-Item -ItemType Directory -Force $cfg | Out-Null
+Set-Content -Path (Join-Path $cfg 'settings.json') -Value '{"hotkeys":{"listen_toggle":"Ctrl+Alt+L"}}' -Encoding ASCII
 Add-Type -TypeDefinition @'
 using System; using System.Runtime.InteropServices;
 public static class Keys4 {
@@ -100,15 +103,15 @@ public static class Keys4 {
 '@
 Get-Process cue -ErrorAction SilentlyContinue | ForEach-Object { try { $_.Kill(); $_.WaitForExit(5000) | Out-Null } catch {} }
 Remove-Item $log -ErrorAction SilentlyContinue
-$env:CUE_AUDIO_FILE = $noise; $env:CUE_AUDIO_CHANNEL = 'remote'
+$env:CUE_AUDIO_FILE = $noise; $env:CUE_AUDIO_CHANNEL = 'remote'; $env:CUE_CONFIG_DIR = $cfg
 $cue = Start-Process -FilePath $Exe -PassThru -RedirectStandardError $log -RedirectStandardOutput (Join-Path $OutDir 'out.log') -WindowStyle Hidden
-Remove-Item Env:CUE_AUDIO_FILE, Env:CUE_AUDIO_CHANNEL
+Remove-Item Env:CUE_AUDIO_FILE, Env:CUE_AUDIO_CHANNEL, Env:CUE_CONFIG_DIR
 try {
   Start-Sleep -Seconds 3
   [Keys4]::Chord(@(0x11, 0x12), 0x4C)   # Ctrl+Alt+L
-  Check 'hotkey Ctrl+Alt+L starts listening' (Wait-Log 'audio listening' 90)
+  Check 'a bound hotkey (Ctrl+Alt+L) starts listening' (Wait-Log 'audio listening' 90)
   [Keys4]::Chord(@(0x11, 0x12), 0x4C)
-  Check 'hotkey Ctrl+Alt+L stops listening' (Wait-Log 'audio stopped' 15)
+  Check 'and stops it' (Wait-Log 'audio stopped' 15)
 } finally { try { $cue.Kill() } catch {} }
 
 $bad = @($results | Where-Object { -not $_.Ok }).Count

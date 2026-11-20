@@ -10,7 +10,7 @@ Design rationale, milestones, plans and test results live in local-only `docs/` 
 ## Architecture
 Topology: `React <-(Tauri commands/events)-> Rust <-(WebSocket)-> Python sidecar`. **The webview never connects to the sidecar.**
 
-- **`/src-tauri` (Rust + Tauri v2) — hub:** windows (`hud`, lazy per-monitor `canvas`), hotkeys (`Ctrl+Shift+Space` HUD, `Ctrl+Shift+T` Tutor), sidecar lifecycle (Job Object, `KILL_ON_JOB_CLOSE`), screenshot capture, tutor state + hit-testing (`tutor.rs` pure logic, `runner.rs` session/consumer thread, `tutorials.rs` loading).
+- **`/src-tauri` (Rust + Tauri v2) — hub:** windows (`hud`, lazy per-monitor `canvas`), hotkeys (`Ctrl+Shift+Space` card, `Ctrl+Shift+K` Quick Type), sidecar lifecycle (Job Object, `KILL_ON_JOB_CLOSE`), screenshot capture, tutor state + hit-testing (`tutor.rs` pure logic, `runner.rs` session/consumer thread, `tutorials.rs` loading).
 - **`/src` (React + TS + Tailwind):** HUD (Transcript / Hints / Tutor card) and SVG canvas renderer. Renderer only; no verification logic.
 - **`/ml-sidecar` (Python):** WS on `127.0.0.1`, **ephemeral port + per-launch token** from Rust; binary frames for images/audio.
   - Ear: Silero VAD -> `moonshine-voice` (primary, English), `faster-whisper` fallback; echo-gate mic vs loopback.
@@ -23,7 +23,7 @@ Topology: `React <-(Tauri commands/events)-> Rust <-(WebSocket)-> Python sidecar
 - Windows 10 2004+/11 native only (no WSL/Docker). Use Tauri v2 APIs.
 - All `windows`-crate FFI lives in `src-tauri/src/win32/` (`stealth`, `hooks`, `capture`, `dpi`, `uia`) and nowhere else.
 - Re-assert `WDA_EXCLUDEFROMCAPTURE` + TOPMOST on show/restore/display change. Exclude both `hud` and `canvas` from capture.
-- HUD flags: `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`, `MA_NOACTIVATE`, show without activation. HUD is read-only; any typing mode must be explicit.
+- HUD flags: `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`, `MA_NOACTIVATE`, show without activation. The HUD is clickable (buttons, wheel) but must never take focus: only Quick Type and Settings (`Phase::QuickType`/`Phase::Settings`, `windows::set_interactive`) become focusable, and they restore the previous foreground window. Never use a native `<select>`/popup in the HUD (it opens a separate window that is not capture-excluded); draw dropdowns in the DOM.
 - Low-level hooks run on a dedicated thread; callbacks only enqueue and always `CallNextHookEx`. Never log keystrokes; match only the expected chord.
 - **Coordinates:** canonical = physical px, Per-Monitor-V2. Model I/O = normalized [0,1] + monitor id. Never pass CSS px across a boundary.
 - ML: runtime on CPU via ONNX Runtime / CTranslate2, lazy-loaded; no PyTorch at runtime. Never train on ScreenSpot (eval only). Every model change reports accuracy and CPU latency from `/eval`.
@@ -34,7 +34,7 @@ Topology: `React <-(Tauri commands/events)-> Rust <-(WebSocket)-> Python sidecar
 - **tao rewrites window styles.** Any Tauri/tao call that changes a window flag (show/hide, `set_focusable`, `set_ignore_cursor_events`) makes tao rewrite the whole style and can hide the window or wipe our Win32 flags. Keep tao's flags truthful (`focusable`, `content_protected`, tao `show()`), and apply `win32::stealth` flags LAST, after every such call.
 - Never build/destroy windows from a main-thread callback (deadlocks on Windows); use `tauri::async_runtime::spawn`. `HWND` is `!Send`: carry it as an integer.
 - Hooks (`win32/hooks.rs`): the mouse hook lives for a session, the keyboard hook only during a hotkey step and compares only the expected chord (never stores/logs other keys). Callbacks do no work beyond enqueue; hit-testing runs on the consumer thread. Log nothing slow before the ring is emitted (stderr costs ms).
-- HUD state (`hud.rs`) is Rust-owned; the webview renders it. Hotkeys: four always-on (HUD, Quick Type, mode, listening), scroll/copy claimed only while the card is open. No global `Esc`.
+- HUD state (`hud.rs`) is Rust-owned; the webview renders it. Hotkeys: only `Ctrl+Shift+Space` and `Ctrl+Shift+K` are bound by default; every other action is a HUD button (`ctl::hud_action`) and can optionally get a chord in settings.json (empty = unbound). Scroll/copy chords are claimed only while the card is open. No global `Esc`.
 
 ## Commands
 - Run: `pnpm install && pnpm tauri dev`. Typecheck: `pnpm typecheck`. Unit tests: `cd src-tauri && cargo test --lib`.
@@ -50,3 +50,5 @@ Topology: `React <-(Tauri commands/events)-> Rust <-(WebSocket)-> Python sidecar
 - Everything under `docs/` is gitignored: design docs, plans, `docs/results/` (test results), machine specs and budgets. Never commit it, and never put hardware specs, usernames or local paths in tracked files, commit messages or PR text.
 - Tracked docs are only `README.md` and this file. Results files (`*RESULTS.md`) are ignored by pattern.
 - The repo will go public. Write every tracked file, commit and PR as if public: nothing a user wouldn't need (no machine specs, personal email, local paths, internal notes). Commits use the GitHub noreply email.
+
+- Settings/providers (M5.5): `llm_presets.rs` owns the provider list (id, label, base_url, default model, needs_key); `settings.llm` is `{provider, base_url (custom only), model (override)}` and `Llm::resolve()` is the single place that turns it into a request target (old files without `provider` keep working). The panel talks to Rust only through `llm_get`/`llm_save`/`key_save`/`key_remove`/`llm_test`; the key never goes to the webview. First run opens the panel (debug builds only with `CUE_FIRST_RUN_PANEL=1`). Debug-only `CUE_CONFIG_DIR` points the app at a throwaway config folder: live checks must use it so they never read or write the real settings.json. Live checks: `verify\run-m55-checks.ps1` (real mouse clicks found via UI Automation aria-labels, focus-steal checks; refuses to run if a real `Cue/llm-api-key` exists).

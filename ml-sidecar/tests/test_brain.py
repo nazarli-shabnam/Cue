@@ -175,3 +175,21 @@ async def test_newer_answer_cancels_the_older_one(url, llm):
                 assert not (m.get("type") == "event" and m["payload"].get("request_id") == "old" and m["payload"]["done"])
     except TimeoutError:
         pass
+
+
+async def test_llm_test_reports_ok_and_clear_failures(url, llm):
+    ws = await authed(url)
+
+    async def run(rid, **kw):
+        payload = {"base_url": llm.base_url, "model": "m", "key": "sk-good"} | kw
+        await ws.send(json.dumps({"type": "request", "id": rid, "kind": "llm_test", "payload": payload}))
+        while True:
+            m = json.loads(await asyncio.wait_for(ws.recv(), 10))
+            if m.get("id") == rid:
+                return m["payload"]
+
+    assert await run("t1") == {"ok": True}
+    bad = await run("t2", key="sk-wrong")
+    assert bad["ok"] is False and "rejected" in bad["message"]
+    assert (await run("t3", base_url="http://127.0.0.1:9/v1"))["message"].startswith("Cannot reach")
+    assert (await run("t4", model=""))["ok"] is False

@@ -2,6 +2,7 @@ mod ctl;
 #[cfg(debug_assertions)]
 mod hotkeys;
 mod hud;
+mod llm_presets;
 mod runner;
 mod settings;
 mod sidecar;
@@ -40,16 +41,137 @@ fn hud_quick_cancel(app: AppHandle) {
     ctl::quick_type_end(&app, None, true);
 }
 
+#[tauri::command]
+fn hud_action(app: AppHandle, name: String) {
+    ctl::hud_action(&app, &name);
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PresetView {
+    id: &'static str,
+    label: &'static str,
+    needs_key: bool,
+    default_model: &'static str,
+}
+
+/// What the settings panel shows. The key itself is never sent to the webview, only whether one is stored.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LlmView {
+    provider: String,
+    model: String,
+    default_model: String,
+    /// Effective service address (shown read-only under Advanced; editable for Custom).
+    base_url: String,
+    has_key: bool,
+    needs_key: bool,
+    presets: Vec<PresetView>,
+}
+
+#[tauri::command]
+fn llm_get(app: AppHandle) -> LlmView {
+    let llm = app.state::<ctl::AppState>().llm.lock().unwrap().clone();
+    let r = llm.resolve();
+    let preset = llm_presets::find(&r.provider);
+    LlmView {
+        default_model: preset.map(|p| p.model.to_string()).unwrap_or_default(),
+        base_url: r.base_url.clone(),
+        provider: r.provider,
+        model: r.model,
+        has_key: ctl::key_present(),
+        needs_key: r.needs_key,
+        presets: llm_presets::PRESETS
+            .iter()
+            .map(|p| PresetView { id: p.id, label: p.label, needs_key: p.needs_key, default_model: p.model })
+            .collect(),
+    }
+}
+
+/// Save the provider choice. A model equal to the preset's default is stored as empty so default updates reach users.
+#[tauri::command]
+fn llm_save(app: AppHandle, provider: String, model: String, base_url: String) -> Result<(), String> {
+    let preset = llm_presets::find(&provider).ok_or("Unknown provider")?;
+    let base_url = base_url.trim().to_string();
+    if preset.id == "custom" && !(base_url.starts_with("http://") || base_url.starts_with("https://")) {
+        return Err("Enter the service address, starting with http:// or https://".into());
+    }
+    let model = model.trim();
+    let llm = settings::Llm {
+        provider: Some(provider),
+        base_url: if preset.id == "custom" { base_url } else { String::new() },
+        model: if model == preset.model { String::new() } else { model.to_string() },
+    };
+    let st = app.state::<ctl::AppState>();
+    Settings::save_llm(&st.config_dir, &llm)?;
+    *st.llm.lock().unwrap() = llm;
+    Ok(())
+}
+
+#[tauri::command]
+fn key_save(key: String) -> Result<(), String> {
+    ctl::key_save(&key)
+}
+
+#[tauri::command]
+fn key_remove() -> bool {
+    ctl::key_remove()
+}
+
+/// Ask the sidecar to make one tiny request with the saved settings and key. Returns a short message either way.
+#[tauri::command]
+async fn llm_test(app: AppHandle) -> Result<String, String> {
+    let r = app.state::<ctl::AppState>().llm.lock().unwrap().resolve();
+    let key = win32::cred::get(ctl::KEY_TARGET);
+    if key.is_none() && r.needs_key {
+        return Err("Save an API key first".into());
+    }
+    let handle = app.state::<sidecar::Handle>().inner().clone();
+    let payload = serde_json::json!({"base_url": r.base_url, "model": r.model, "key": key});
+    match handle.request("llm_test", payload).await {
+        sidecar::Reply::Result(v) if v["ok"].as_bool() == Some(true) => Ok("Connected".into()),
+        sidecar::Reply::Result(v) => Err(v["message"].as_str().unwrap_or("The test failed").to_string()),
+        sidecar::Reply::Error(e) => Err(format!("The assistant is not available: {e}")),
+        sidecar::Reply::Cancelled => Err("Cancelled".into()),
+    }
+}
+
 /// A canvas window finished loading its listeners: send it the current ring.
 #[tauri::command]
 fn canvas_ready(app: AppHandle) {
     runner::resend_marker(&app);
 }
 
+/// Settings folder. Debug builds can point `CUE_CONFIG_DIR` at a throwaway folder (used by the live checks).
+fn config_dir(app: &AppHandle) -> tauri::Result<std::path::PathBuf> {
+    #[cfg(debug_assertions)]
+    if let Some(d) = std::env::var_os("CUE_CONFIG_DIR") {
+        return Ok(d.into());
+    }
+    app.path().app_config_dir()
+}
+
+/// First run: nothing to ask the model with yet, so show the settings panel. Debug builds only do this with
+/// `CUE_FIRST_RUN_PANEL=1`, so the live suites that start cue without a key are not interrupted.
+fn open_settings_on_first_run(app: &AppHandle) {
+    let wanted = if cfg!(debug_assertions) { std::env::var_os("CUE_FIRST_RUN_PANEL").is_some() } else { true };
+    if !wanted || std::env::var_os("CUE_API_KEY").is_some() {
+        return;
+    }
+    let r = app.state::<ctl::AppState>().llm.lock().unwrap().resolve();
+    if r.needs_key && !ctl::key_present() {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(800)).await; // let the HUD finish appearing
+            ctl::settings_open(&app);
+        });
+    }
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
-        .invoke_handler(tauri::generate_handler![hud_get, hud_resize, hud_quick_submit, hud_quick_cancel, canvas_ready])
+        .invoke_handler(tauri::generate_handler![hud_get, hud_resize, hud_quick_submit, hud_quick_cancel, canvas_ready, hud_action, llm_get, llm_save, key_save, key_remove, llm_test])
         .on_window_event(|window, event| {
             // Clicking away from Quick Type cancels it; the user already chose a new focus, so don't steal it back.
             if let (WindowEvent::Focused(false), "hud") = (event, window.label()) {
@@ -60,12 +182,13 @@ pub fn run() {
             windows::mark_main_thread();
             let handle = app.handle().clone();
 
-            let (settings, settings_warning) = Settings::load(app.path().app_config_dir()?);
+            let config_dir = config_dir(&handle)?;
+            let (settings, settings_warning) = Settings::load(config_dir.clone());
             let mut hud = HudState::default();
             let (keymap, key_warnings) = Keymap::from_settings(&settings.hotkeys);
             let dpi_warning = (!win32::dpi::is_per_monitor_v2())
                 .then(|| "DPI awareness is not Per-Monitor-V2: overlay placement may be off".to_string());
-            let tutorial_warnings = tutorials::list(&app.path().app_config_dir()?.join("tutorials")).1;
+            let tutorial_warnings = tutorials::list(&config_dir.join("tutorials")).1;
             let warning = [
                 settings_warning,
                 dpi_warning,
@@ -79,7 +202,7 @@ pub fn run() {
 
             let keymap = Arc::new(keymap);
             app.manage(keymap.clone());
-            app.manage(AppState::new(settings, settings_warning, std::mem::take(&mut hud)));
+            app.manage(AppState::new(settings, config_dir.clone(), settings_warning, std::mem::take(&mut hud)));
             handle.plugin(hotkeys::plugin(keymap.clone()))?;
             app.manage(sidecar::start(&handle));
             keymap.register_always(&handle);
@@ -99,6 +222,7 @@ pub fn run() {
                 }
             });
             ctl::refresh_warning(&handle);
+            open_settings_on_first_run(&handle);
             #[cfg(debug_assertions)]
             {
                 // debug-only switches used by verify\run-m5b-checks.ps1
@@ -106,7 +230,7 @@ pub fn run() {
                     ctl::key_from_clipboard(&handle);
                 }
                 if std::env::var_os("CUE_REMOVE_KEY").is_some() {
-                    ctl::key_remove(&handle);
+                    ctl::key_remove();
                 }
             }
             #[cfg(debug_assertions)]

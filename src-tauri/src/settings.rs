@@ -13,7 +13,7 @@ pub struct Hotkeys {
     pub copy_code: String,
     /// Start or stop live transcription.
     pub listen_toggle: String,
-    /// Claimed only while a tutorial runs.
+    /// Claimed only while a tutorial runs (unbound by default; the tutor line has buttons).
     pub tutor_next: String,
     pub tutor_back: String,
     pub tutor_stop: String,
@@ -24,14 +24,15 @@ impl Default for Hotkeys {
         Self {
             answer_toggle: "Ctrl+Shift+Space".into(),
             quick_type: "Ctrl+Shift+K".into(),
-            mode_toggle: "Ctrl+Shift+T".into(),
-            scroll_up: "Ctrl+Alt+Up".into(),
-            scroll_down: "Ctrl+Alt+Down".into(),
-            copy_code: "Ctrl+Shift+C".into(),
-            listen_toggle: "Ctrl+Alt+L".into(),
-            tutor_next: "Ctrl+Alt+Right".into(),
-            tutor_back: "Ctrl+Alt+Left".into(),
-            tutor_stop: "Ctrl+Alt+Backspace".into(),
+            // everything else is a button on the HUD; type a chord here to bind one (empty = unbound)
+            mode_toggle: String::new(),
+            scroll_up: String::new(),
+            scroll_down: String::new(),
+            copy_code: String::new(),
+            listen_toggle: String::new(),
+            tutor_next: String::new(),
+            tutor_back: String::new(),
+            tutor_stop: String::new(),
         }
     }
 }
@@ -49,22 +50,53 @@ pub struct HudLayout {
 
 impl Default for HudLayout {
     fn default() -> Self {
-        Self { top_offset: 12.0, pill_width: 400.0, pill_height: 44.0, card_width: 480.0, card_max_height: 340.0 }
+        Self { top_offset: 12.0, pill_width: 440.0, pill_height: 44.0, card_width: 480.0, card_max_height: 340.0 }
     }
 }
 
-/// Any OpenAI-compatible chat endpoint (OpenAI by default; Ollama is `http://localhost:11434/v1`). The API key lives
-/// in Windows Credential Manager, never here.
+/// Which model service answers. `provider` is a preset id from `llm_presets` (the endpoint and default model come from
+/// there); `base_url` is only used for "custom"; `model` overrides the preset's default when non-empty. Files written
+/// before providers existed have no `provider`: they keep working (OpenAI if the URL is the OpenAI one, else custom).
+/// The API key lives in Windows Credential Manager, never here.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Llm {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
     pub base_url: String,
     pub model: String,
 }
 
 impl Default for Llm {
     fn default() -> Self {
-        Self { base_url: "https://api.openai.com/v1".into(), model: "gpt-4o-mini".into() }
+        Self { provider: None, base_url: String::new(), model: String::new() }
+    }
+}
+
+/// What a request actually uses.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Resolved {
+    pub provider: String,
+    pub base_url: String,
+    pub model: String,
+    pub needs_key: bool,
+}
+
+impl Llm {
+    pub fn resolve(&self) -> Resolved {
+        use crate::llm_presets::{find, is_local};
+        let openai = find("openai").expect("preset");
+        let provider = match self.provider.as_deref() {
+            Some(p) if find(p).is_some() => p,
+            // old file: only base_url/model were stored
+            _ if self.base_url.is_empty() || self.base_url == openai.base_url => "openai",
+            _ => "custom",
+        };
+        let p = find(provider).expect("preset");
+        let (base_url, preset_model) = if p.id == "custom" { (self.base_url.clone(), "") } else { (p.base_url.to_string(), p.model) };
+        let model = if self.model.trim().is_empty() { preset_model.to_string() } else { self.model.trim().to_string() };
+        let needs_key = p.needs_key && !is_local(&base_url);
+        Resolved { provider: provider.to_string(), base_url, model, needs_key }
     }
 }
 
@@ -83,6 +115,19 @@ impl Settings {
             Ok(s) => (s, None),
             Err(e) => (Settings::default(), Some(format!("settings.json ignored: {e}"))),
         }
+    }
+
+    /// Store the `llm` section in `dir/settings.json`, keeping every other key (including unknown ones) as it is.
+    pub fn save_llm(dir: &std::path::Path, llm: &Llm) -> Result<(), String> {
+        let path = dir.join("settings.json");
+        let mut root: serde_json::Value = match std::fs::read_to_string(&path) {
+            Ok(t) => serde_json::from_str(&t).unwrap_or_else(|_| serde_json::json!({})),
+            Err(_) => serde_json::json!({}),
+        };
+        let obj = root.as_object_mut().ok_or("settings.json is not an object")?;
+        obj.insert("llm".into(), serde_json::to_value(llm).map_err(|e| e.to_string())?);
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        std::fs::write(&path, serde_json::to_string_pretty(&root).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
     }
 
     /// Load from `dir/settings.json`. A missing file is created with defaults so it can be edited.
@@ -124,12 +169,69 @@ mod tests {
     }
 
     #[test]
-    fn llm_defaults_and_override() {
+    fn llm_defaults_to_openai_preset() {
         let (s, _) = Settings::parse("{}");
-        assert_eq!((s.llm.base_url.as_str(), s.llm.model.as_str()), ("https://api.openai.com/v1", "gpt-4o-mini"));
-        let (s, w) = Settings::parse(r#"{"llm":{"model":"llama3.2:3b","base_url":"http://localhost:11434/v1"}}"#);
+        let r = s.llm.resolve();
+        assert_eq!((r.provider.as_str(), r.base_url.as_str(), r.model.as_str()), ("openai", "https://api.openai.com/v1", "gpt-4o-mini"));
+        assert!(r.needs_key);
+    }
+
+    #[test]
+    fn provider_presets_map_endpoint_and_model() {
+        let (s, _) = Settings::parse(r#"{"llm":{"provider":"gemini"}}"#);
+        let r = s.llm.resolve();
+        assert_eq!(r.base_url, "https://generativelanguage.googleapis.com/v1beta/openai");
+        assert_eq!(r.model, "gemini-2.0-flash");
+        let (s, _) = Settings::parse(r#"{"llm":{"provider":"ollama"}}"#);
+        let r = s.llm.resolve();
+        assert_eq!(r.base_url, "http://localhost:11434/v1");
+        assert!(!r.needs_key);
+        let (s, _) = Settings::parse(r#"{"llm":{"provider":"groq","model":"my-model"}}"#);
+        assert_eq!(s.llm.resolve().model, "my-model", "an explicit model beats the preset default");
+    }
+
+    #[test]
+    fn custom_uses_its_own_url_and_a_local_one_needs_no_key() {
+        let (s, _) = Settings::parse(r#"{"llm":{"provider":"custom","base_url":"https://example.org/v1","model":"m"}}"#);
+        let r = s.llm.resolve();
+        assert_eq!((r.base_url.as_str(), r.model.as_str(), r.needs_key), ("https://example.org/v1", "m", true));
+        let (s, _) = Settings::parse(r#"{"llm":{"provider":"custom","base_url":"http://localhost:1234/v1","model":"m"}}"#);
+        assert!(!s.llm.resolve().needs_key);
+    }
+
+    #[test]
+    fn files_from_before_providers_keep_working() {
+        let (s, _) = Settings::parse(r#"{"llm":{"base_url":"https://api.openai.com/v1","model":"gpt-4o-mini"}}"#);
+        assert_eq!(s.llm.resolve().provider, "openai");
+        let (s, _) = Settings::parse(r#"{"llm":{"model":"llama3.2:3b","base_url":"http://localhost:11434/v1"}}"#);
+        let r = s.llm.resolve();
+        assert_eq!((r.provider.as_str(), r.model.as_str(), r.needs_key), ("custom", "llama3.2:3b", false));
+        let (s, _) = Settings::parse(r#"{"llm":{"provider":"made-up"}}"#);
+        assert_eq!(s.llm.resolve().provider, "openai", "unknown provider falls back instead of breaking");
+    }
+
+    #[test]
+    fn save_llm_keeps_other_keys() {
+        let d = std::env::temp_dir().join(format!("cue-settings-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("settings.json"), r#"{"hotkeys":{"quick_type":"Ctrl+Alt+K"},"future":{"x":1}}"#).unwrap();
+        Settings::save_llm(&d, &Llm { provider: Some("groq".into()), base_url: String::new(), model: String::new() }).unwrap();
+        let text = std::fs::read_to_string(d.join("settings.json")).unwrap();
+        let (s, w) = Settings::parse(&text);
         assert!(w.is_none());
-        assert_eq!(s.llm.model, "llama3.2:3b");
+        assert_eq!(s.hotkeys.quick_type, "Ctrl+Alt+K");
+        assert_eq!(s.llm.resolve().provider, "groq");
+        assert!(text.contains("\"future\""), "unknown keys survive");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn only_two_hotkeys_are_bound_by_default() {
+        let h = Hotkeys::default();
+        assert_eq!((h.answer_toggle.as_str(), h.quick_type.as_str()), ("Ctrl+Shift+Space", "Ctrl+Shift+K"));
+        let bound = [&h.mode_toggle, &h.scroll_up, &h.scroll_down, &h.copy_code, &h.listen_toggle, &h.tutor_next, &h.tutor_back, &h.tutor_stop];
+        assert!(bound.iter().all(|c| c.is_empty()));
     }
 
     #[test]

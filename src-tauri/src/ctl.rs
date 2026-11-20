@@ -2,7 +2,8 @@
 //! Every state change goes through `mutate`; side effects live only in `sync`.
 use crate::hotkeys::{Action, Keymap};
 use crate::hud::{HudState, Listen, Mode, Phase, Who};
-use crate::settings::Settings;
+use crate::settings::{Llm, Settings};
+use std::path::PathBuf;
 use crate::win32::{cred, focus};
 use crate::windows;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
@@ -14,6 +15,9 @@ use tauri_plugin_clipboard_manager::ClipboardExt;
 pub struct AppState {
     pub hud: Mutex<HudState>,
     pub settings: Settings,
+    /// The model service in use; edited from the settings panel and saved to settings.json.
+    pub llm: Mutex<Llm>,
+    pub config_dir: PathBuf,
     pub settings_warning: Option<String>,
     /// Window that had focus before Quick Type took it (raw HWND, 0 = none).
     pub prev_fg: AtomicIsize,
@@ -27,9 +31,11 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(settings: Settings, settings_warning: Option<String>, hud: HudState) -> Self {
+    pub fn new(settings: Settings, config_dir: PathBuf, settings_warning: Option<String>, hud: HudState) -> Self {
         Self {
             hud: Mutex::new(hud),
+            llm: Mutex::new(settings.llm.clone()),
+            config_dir,
             settings,
             settings_warning,
             prev_fg: AtomicIsize::new(0),
@@ -59,7 +65,8 @@ pub(crate) fn mutate(app: &AppHandle, f: impl FnOnce(&mut HudState) -> bool) -> 
 fn sync(app: &AppHandle, old: &HudState, new: &HudState) {
     if old.phase != new.phase {
         windows::layout(app, new.phase);
-        let (enter, exit) = (new.phase == Phase::QuickType, old.phase == Phase::QuickType);
+        let typing = |p: Phase| matches!(p, Phase::QuickType | Phase::Settings);
+        let (enter, exit) = (typing(new.phase) && !typing(old.phase), typing(old.phase) && !typing(new.phase));
         if enter || exit {
             windows::set_interactive(app, enter); // must precede activation
         }
@@ -256,11 +263,7 @@ fn answer_toggle(app: &AppHandle) {
     }
 }
 
-const KEY_TARGET: &str = "Cue/llm-api-key";
-
-fn is_local(url: &str) -> bool {
-    ["://localhost", "://127.0.0.1", "://[::1]"].iter().any(|p| url.contains(p))
-}
+pub(crate) const KEY_TARGET: &str = "Cue/llm-api-key";
 
 /// Ask the model. The key is read from Credential Manager here and travels only over the authenticated local socket.
 pub fn ask(app: &AppHandle, question: &str) {
@@ -269,7 +272,8 @@ pub fn ask(app: &AppHandle, question: &str) {
         return;
     }
     let st = app.state::<AppState>();
-    let (mut base_url, model) = (st.settings.llm.base_url.clone(), st.settings.llm.model.clone());
+    let r = st.llm.lock().unwrap().resolve();
+    let (mut base_url, model) = (r.base_url.clone(), r.model.clone());
     let mut key = cred::get(KEY_TARGET);
     #[cfg(debug_assertions)]
     {
@@ -297,11 +301,13 @@ pub fn ask(app: &AppHandle, question: &str) {
     {
         *ASK_AT.lock().unwrap() = Some((id, std::time::Instant::now()));
     }
-    if key.is_none() && !is_local(&base_url) {
+    if key.is_none() && r.needs_key && !crate::llm_presets::is_local(&base_url) {
         #[cfg(debug_assertions)]
         eprintln!("[cue] answer blocked: no API key");
         mutate(app, |s| {
-            s.apply_answer(id, vec![], None, true, Some("Add an API key: tray menu, Set API key from clipboard".into()))
+            s.apply_answer(id, vec![], None, true, Some("Add an API key to get answers.".into()));
+            s.content.error_action = Some("settings".into());
+            true
         });
         return;
     }
@@ -328,24 +334,84 @@ fn key_valid(k: &str) -> bool {
     (8..=400).contains(&k.len()) && k.chars().all(|c| c.is_ascii_graphic())
 }
 
-/// Tray: store the clipboard text as the API key.
+/// Store a key typed or pasted in the settings panel. The key is never echoed back to the webview.
+pub fn key_save(key: &str) -> Result<(), String> {
+    let key = key.trim();
+    if !key_valid(key) {
+        return Err("That does not look like an API key (no spaces, 8 to 400 characters)".into());
+    }
+    cred::set(KEY_TARGET, key)
+}
+
+pub fn key_present() -> bool {
+    cred::get(KEY_TARGET).is_some()
+}
+
+/// Debug-only helper used by verify\run-m5b-checks.ps1: store the clipboard text as the key.
+#[cfg(debug_assertions)]
 pub fn key_from_clipboard(app: &AppHandle) {
     let read = app.clipboard().read_text();
-    #[cfg(debug_assertions)]
     eprintln!("[cue] key from clipboard: read ok={} len={}", read.is_ok(), read.as_ref().map(|t| t.trim().len()).unwrap_or(0));
-    let text = read.unwrap_or_default();
-    let key = text.trim();
-    if !key_valid(key) {
-        return flash(app, "Clipboard does not hold an API key");
-    }
-    match cred::set(KEY_TARGET, key) {
+    match key_save(&read.unwrap_or_default()) {
         Ok(()) => flash(app, "API key saved"),
-        Err(_) => flash(app, "Could not save the key"),
+        Err(e) => flash(app, &e),
     }
 }
 
-pub fn key_remove(app: &AppHandle) {
-    flash(app, if cred::delete(KEY_TARGET) { "API key removed" } else { "No API key was saved" });
+pub fn key_remove() -> bool {
+    cred::delete(KEY_TARGET)
+}
+
+const SETTINGS_MAX_HEIGHT: f64 = 460.0;
+
+/// Open the settings panel (it needs the keyboard, so like Quick Type it takes focus and gives it back when closed).
+pub fn settings_open(app: &AppHandle) {
+    quick_type_end(app, None, false); // never both at once
+    let st = app.state::<AppState>();
+    let fg = focus::foreground();
+    let own = windows::hud_raw(app).unwrap_or(0);
+    if mutate(app, |s| s.begin_settings()) {
+        st.prev_fg.store(if fg == own { 0 } else { fg }, Ordering::Relaxed);
+    }
+}
+
+pub fn settings_close(app: &AppHandle) {
+    if mutate(app, |s| s.end_settings()) {
+        let prev = app.state::<AppState>().prev_fg.swap(0, Ordering::Relaxed);
+        focus::activate(prev);
+    }
+}
+
+pub fn settings_toggle(app: &AppHandle) {
+    let open = app.state::<AppState>().hud.lock().unwrap().phase == Phase::Settings;
+    if open { settings_close(app) } else { settings_open(app) }
+}
+
+/// Everything the HUD buttons can do. Hotkeys and buttons share the same functions.
+pub fn hud_action(app: &AppHandle, name: &str) {
+    #[cfg(debug_assertions)]
+    eprintln!("[cue] hud action {name}");
+    match name {
+        "listen" => listen_toggle(app),
+        "ask" => quick_type_begin(app),
+        "mode" => {
+            mutate(app, |s| s.toggle_mode());
+        }
+        "settings" => settings_toggle(app),
+        "copy" => copy_code(app),
+        "expand" => {
+            if app.state::<AppState>().hud.lock().unwrap().phase == Phase::Pill {
+                answer_toggle(app);
+            }
+        }
+        "collapse" => {
+            mutate(app, |s| s.card_open() && s.toggle_card());
+        }
+        "tutor_next" => crate::runner::navigate(app, true),
+        "tutor_back" => crate::runner::navigate(app, false),
+        "tutor_stop" => crate::runner::stop(app, Some("Tutorial stopped")),
+        _ => {}
+    }
 }
 
 pub fn quick_type_begin(app: &AppHandle) {
@@ -381,7 +447,9 @@ pub fn quick_type_submit(app: &AppHandle, text: String) {
 
 pub fn card_height(app: &AppHandle, logical: f64) {
     let st = app.state::<AppState>();
-    let h = logical.clamp(st.settings.hud.pill_height, st.settings.hud.card_max_height);
+    // the settings panel is taller than an answer card
+    let max = if st.hud.lock().unwrap().phase == Phase::Settings { SETTINGS_MAX_HEIGHT } else { st.settings.hud.card_max_height };
+    let h = logical.clamp(st.settings.hud.pill_height, max);
     {
         let mut g = st.card_height.lock().unwrap();
         if (*g - h).abs() < 0.5 {
@@ -413,6 +481,7 @@ pub fn toggle_visible(app: &AppHandle) {
     let st = app.state::<AppState>();
     if st.visible.load(Ordering::Relaxed) {
         quick_type_end(app, None, true);
+        settings_close(app);
         mutate(app, |s| if s.card_open() { s.toggle_card() } else { false });
         st.visible.store(false, Ordering::Relaxed);
         windows::hide_hud(app);

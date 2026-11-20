@@ -14,20 +14,16 @@ pnpm install
 pnpm tauri dev      # first build takes a few minutes; later ones ~15 s
 ```
 
-The HUD appears top-center as a small pill. Tray icon: show/hide HUD, switch mode, start/stop listening, set/remove the API key, start/stop a tutorial, quit. If port 1420 is busy, stop the old Vite/Node process.
+The HUD appears top-center as a small pill. Everything is a button on it (quiet until you hover): the dot starts/stops listening, the speech-bubble asks a question, the chevron shows the answer, the **Copilot/Tutor** chip switches mode, and the sliders icon opens **Settings**. The card has Copy, Hide and the same buttons, scrolls with the mouse wheel, and during a tutorial the pill shows Back / Skip / Stop. Clicking the HUD never takes focus from the app you are using (only Quick Type and Settings take the keyboard, and give it back). The tray icon can show/hide the HUD, switch mode, start/stop listening, open Settings, start/stop a tutorial and quit. If port 1420 is busy, stop the old Vite/Node process.
+
+Two shortcuts, because you should not have to remember more:
 
 | Hotkey | Action |
 |---|---|
 | `Ctrl+Shift+Space` | Answer now / expand the card; press again to collapse |
 | `Ctrl+Shift+K` | Quick Type: type a question (Enter asks, Esc cancels). The one time the HUD takes focus |
-| `Ctrl+Shift+T` | Switch Copilot / Tutor |
-| `Ctrl+Alt+L` | Start / stop listening |
-| `Ctrl+Alt+Up/Down` | Scroll the card (claimed only while the card is open) |
-| `Ctrl+Shift+C` | Copy the code block (claimed only while a code block is showing) |
-| `Ctrl+Alt+Right/Left` | Tutorial: skip / go back one step (claimed only during a tutorial) |
-| `Ctrl+Alt+Backspace` | Tutorial: stop (claimed only during a tutorial) |
 
-Change them in `%APPDATA%\dev.cue.app\settings.json` (created on first run). A hotkey another app already owns is reported (amber `!` on the pill) instead of crashing.
+Anything else can be bound in `%APPDATA%\dev.cue.app\settings.json` (created on first run) by giving it a chord; an empty string means unbound: `mode_toggle`, `listen_toggle`, `scroll_up`, `scroll_down`, `copy_code`, `tutor_next`, `tutor_back`, `tutor_stop`. A hotkey another app already owns is reported (amber `!` on the pill) instead of crashing.
 
 ## Tutorials
 Start one from the tray (**Start tutorial: ...**). Cue draws a ring on the target, watches your real clicks and hotkeys, and advances only when you do the right thing (a click needs button down *and* up inside the ring, over the right window). Input is never blocked or recorded: the mouse hook runs for the session, the keyboard hook only during hotkey steps and only matches the expected chord. The pill shows `step/total` and the instruction.
@@ -59,16 +55,12 @@ Debug builds run the sidecar from `ml-sidecar\.venv`; a `cue-sidecar\cue-sidecar
 ## Answers
 Open the card (`Ctrl+Shift+Space`) and Cue asks the model about the newest finished line from **Remote**; **Quick Type** (`Ctrl+Shift+K`) asks whatever you type. The last few transcript lines go along as context, and the answer streams into the card as short bullets and, when needed, one code block. A newer question cancels the older one.
 
-Any OpenAI-compatible endpoint works. Set it in `settings.json` (`%APPDATA%\dev.cue.app`):
-```json
-{ "llm": { "base_url": "https://api.openai.com/v1", "model": "gpt-4o-mini" } }
-```
-For a local model use Ollama's `http://localhost:11434/v1` (no key needed for localhost). Put your API key on the clipboard and choose **Set API key from clipboard** in the tray; it is stored in Windows Credential Manager (never in a file, the command line or a log). **Remove API key** deletes it.
+**Choosing the AI:** open **Settings** (the sliders icon; it opens by itself on first run), pick a provider and paste your API key. Google Gemini, OpenAI, OpenRouter, Groq and Ollama (Local, no key needed) are built in: Cue fills in the address and a sensible default model. **Test** makes one tiny request and tells you whether it works. Under **Advanced** you can change the model; choose **Custom** to point at any other OpenAI-compatible service. The key is stored in Windows Credential Manager (never in a file, the command line or a log) and is never shown again.
 
 **Privacy:** the text of your question and the last few transcript lines are sent to the endpoint you configured, only when an answer is requested. Audio never leaves your machine. Nothing is stored by Cue.
 
 ## Live transcription
-`Ctrl+Alt+L` or the tray item **Start / stop listening** (off by default). Your microphone is labelled **Me** and what the speakers play (WASAPI loopback) is labelled **Remote**; the pill shows the latest line and the card shows the last few. A mic line that is only the speakers' sound re-heard by the mic is dropped. Speech is recognised on this machine by Moonshine (English, tiny streaming model, about 45 MB, downloaded on first use). Audio is never written to disk; only text reaches the app, and the transcript is cleared when you start a new session.
+The dot on the pill (or the tray item **Start / stop listening**) starts and stops it; it is off by default. Your microphone is labelled **Me** and what the speakers play (WASAPI loopback) is labelled **Remote**; the pill shows the latest line and the card shows the last few. A mic line that is only the speakers' sound re-heard by the mic is dropped. Speech is recognised on this machine by Moonshine (English, tiny streaming model, about 45 MB, downloaded on first use). Audio is never written to disk; only text reaches the app, and the transcript is cleared when you start a new session.
 
 Debug builds can play a wav file instead of the devices: `CUE_AUDIO_FILE=<wav>` with `CUE_AUTOLISTEN=1` (and `CUE_AUDIO_CHANNEL=me|remote`).
 
@@ -80,6 +72,7 @@ pnpm typecheck
 powershell -STA -NoProfile -ExecutionPolicy Bypass -File verify\run-m1-checks.ps1   # drives the real hotkeys
 powershell -STA -NoProfile -ExecutionPolicy Bypass -File verify\run-m2-checks.ps1   # tutorial verification vs a test window; needs: pnpm exec vite build; cd src-tauri; cargo build --features tauri/custom-protocol
 powershell -NoProfile -File verify\run-m3-checks.ps1 [-Packaged]                    # sidecar: round trip, cancel-older, restart, no orphan after kill; same embedded build
+powershell -STA -NoProfile -File verify\run-m55-checks.ps1                         # HUD buttons and settings panel with real clicks: focus is never stolen, provider and key flow, first run
 powershell -STA -NoProfile -File verify\run-m5b-checks.ps1                          # API key: clipboard -> Credential Manager -> request (fake key; skips if a real key exists)
 powershell -STA -NoProfile -File verify\shoot-hud.ps1                              # screenshots of the HUD states (pill, answer, thinking, error) to look at
 powershell -NoProfile -File verify\run-m4-checks.ps1 [-Packaged]                    # live transcription from a wav: lines, memory, CPU, idle CPU, hotkey, no orphan

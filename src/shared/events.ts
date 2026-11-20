@@ -1,5 +1,5 @@
 // Payloads emitted by Rust (src-tauri/src/hud.rs). Rust owns this state; the webview only renders it.
-export type Phase = "pill" | "card" | "quicktype";
+export type Phase = "pill" | "card" | "quicktype" | "settings";
 export type Mode = "copilot" | "tutor";
 
 export interface Code {
@@ -13,6 +13,7 @@ export interface Content {
   code: Code | null;
   pending: boolean;
   error: string | null;
+  errorAction: "settings" | null;
 }
 
 export interface Line {
@@ -38,4 +39,22 @@ export interface HudState {
   warning: string | null;
   toast: string | null;
   tutor: TutorView | null;
+}
+
+/** Settings panel data (Rust `llm_get`). The API key itself never reaches the webview. */
+export interface PresetView {
+  id: string;
+  label: string;
+  needsKey: boolean;
+  defaultModel: string;
+}
+
+export interface LlmView {
+  provider: string;
+  model: string;
+  defaultModel: string;
+  baseUrl: string;
+  hasKey: boolean;
+  needsKey: boolean;
+  presets: PresetView[];
 }

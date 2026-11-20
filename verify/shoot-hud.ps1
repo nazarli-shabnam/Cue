@@ -1,7 +1,7 @@
 # Screenshots of the HUD states, for looking at them. Run with:  powershell -STA -NoProfile -ExecutionPolicy Bypass -File verify\shoot-hud.ps1
 # Needs a debug build with embedded assets (pnpm exec vite build; cd src-tauri; cargo build --features tauri/custom-protocol).
 # Starts cue with CUE_UNPROTECTED=1 (otherwise the HUD is invisible to screenshots by design), a local fake model server and a
-# wav played as the remote speaker. Writes PNGs to -OutDir: pill-listening, card-answer, card-thinking, card-error.
+# wav played as the remote speaker. Writes PNGs to -OutDir: pill-listening, card-answer, card-thinking, card-error, settings-first-run.
 param([string]$Exe = "$PSScriptRoot\..\src-tauri\target\debug\cue.exe", [string]$OutDir = "$env:TEMP\cue-shots")
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $OutDir | Out-Null
@@ -10,6 +10,7 @@ $sidecarDir = (Resolve-Path (Join-Path $PSScriptRoot '..\ml-sidecar')).Path
 $py = Join-Path $sidecarDir '.venv\Scripts\python.exe'
 $wav = (& $py -c "import os,moonshine_voice as m;print(os.path.join(os.path.dirname(m.__file__),'assets','two_cities.wav'))")
 $log = Join-Path $OutDir 'cue.log'
+$cfgDir = Join-Path $OutDir 'config'; New-Item -ItemType Directory -Force $cfgDir | Out-Null   # throwaway settings, never yours
 Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
 using System; using System.Drawing; using System.Runtime.InteropServices; using System.Windows.Forms;
 public static class Shot {
@@ -43,14 +44,15 @@ function Start-Fake($delay) {
 function Start-Cue($baseUrl, $key) {
   Get-Process cue -ErrorAction SilentlyContinue | ForEach-Object { try { $_.Kill(); $_.WaitForExit(5000) | Out-Null } catch {} }  # may already be exiting
   Remove-Item $log -ErrorAction SilentlyContinue
-  $env:CUE_UNPROTECTED = '1'; $env:CUE_AUDIO_FILE = $wav; $env:CUE_AUTOLISTEN = '1'; $env:CUE_AUDIO_CHANNEL = 'remote'; $env:CUE_AUTOASK = '1'; $env:CUE_LLM_BASE_URL = $baseUrl
+  $env:CUE_CONFIG_DIR = $cfgDir; $env:CUE_UNPROTECTED = '1'; $env:CUE_AUDIO_FILE = $wav; $env:CUE_AUTOLISTEN = '1'; $env:CUE_AUDIO_CHANNEL = 'remote'; $env:CUE_AUTOASK = '1'; $env:CUE_LLM_BASE_URL = $baseUrl
   if ($key) { $env:CUE_API_KEY = $key }
   $c = Start-Process -FilePath $Exe -PassThru -RedirectStandardError $log -RedirectStandardOutput (Join-Path $OutDir 'out.log') -WindowStyle Hidden
-  Remove-Item Env:CUE_UNPROTECTED, Env:CUE_AUDIO_FILE, Env:CUE_AUTOLISTEN, Env:CUE_AUDIO_CHANNEL, Env:CUE_AUTOASK, Env:CUE_LLM_BASE_URL -ErrorAction SilentlyContinue
+  Remove-Item Env:CUE_CONFIG_DIR, Env:CUE_UNPROTECTED, Env:CUE_AUDIO_FILE, Env:CUE_AUTOLISTEN, Env:CUE_AUDIO_CHANNEL, Env:CUE_AUTOASK, Env:CUE_LLM_BASE_URL -ErrorAction SilentlyContinue
   Remove-Item Env:CUE_API_KEY -ErrorAction SilentlyContinue
   $c
 }
 
+Write-Host 'step 1: answered'
 # 1) answered: pill with the live line, then the card with the streamed answer
 $fake = Start-Fake 0
 try {
@@ -63,6 +65,7 @@ try {
   $c.Kill()
 } finally { $fake.Proc.Kill() }
 
+Write-Host 'step 2: thinking'
 # 2) thinking: the model takes 25 s to start answering
 $fake = Start-Fake 25
 try {
@@ -74,9 +77,17 @@ try {
   $c.Kill()
 } finally { $fake.Proc.Kill() }
 
+Write-Host 'step 3: error'
 # 3) error: unreachable service
 $c = Start-Cue 'https://cue-test.invalid/v1' 'sk-good'
 try {
   if (Wait-Log 'answer error text' 120) { Open-Card; [Shot]::Save((Join-Path $OutDir 'card-error.png')) }
 } finally { $c.Kill() }
+Write-Host 'step 4: first run'
+# 4) first run: the settings panel opens by itself (no key yet); then a second shot with Advanced visible is left to the checks
+Get-Process cue -ErrorAction SilentlyContinue | ForEach-Object { try { $_.Kill(); $_.WaitForExit(5000) | Out-Null } catch {} }
+$env:CUE_CONFIG_DIR = $cfgDir; $env:CUE_UNPROTECTED = '1'; $env:CUE_FIRST_RUN_PANEL = '1'
+$c = Start-Process -FilePath $Exe -PassThru -WindowStyle Hidden
+Remove-Item Env:CUE_CONFIG_DIR, Env:CUE_UNPROTECTED, Env:CUE_FIRST_RUN_PANEL
+try { Start-Sleep -Seconds 6; [Shot]::Save((Join-Path $OutDir 'settings-first-run.png')) } finally { $c.Kill() }
 Get-ChildItem $OutDir -Filter *.png | ForEach-Object { Write-Host $_.FullName }
