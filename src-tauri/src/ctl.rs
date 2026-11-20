@@ -237,6 +237,7 @@ pub fn dispatch(app: &AppHandle, action: Action) {
         Action::ScrollUp => scroll(app, -1),
         Action::ScrollDown => scroll(app, 1),
         Action::CopyCode => copy_code(app),
+        Action::ListenToggle => listen_toggle(app),
         Action::TutorNext | Action::TutorBack | Action::TutorStop => {}
     }
 }
@@ -297,6 +298,8 @@ pub fn ask(app: &AppHandle, question: &str) {
         *ASK_AT.lock().unwrap() = Some((id, std::time::Instant::now()));
     }
     if key.is_none() && !is_local(&base_url) {
+        #[cfg(debug_assertions)]
+        eprintln!("[cue] answer blocked: no API key");
         mutate(app, |s| {
             s.apply_answer(id, vec![], None, true, Some("Add an API key: tray menu, Set API key from clipboard".into()))
         });
@@ -327,7 +330,10 @@ fn key_valid(k: &str) -> bool {
 
 /// Tray: store the clipboard text as the API key.
 pub fn key_from_clipboard(app: &AppHandle) {
-    let text = app.clipboard().read_text().unwrap_or_default();
+    let read = app.clipboard().read_text();
+    #[cfg(debug_assertions)]
+    eprintln!("[cue] key from clipboard: read ok={} len={}", read.is_ok(), read.as_ref().map(|t| t.trim().len()).unwrap_or(0));
+    let text = read.unwrap_or_default();
     let key = text.trim();
     if !key_valid(key) {
         return flash(app, "Clipboard does not hold an API key");

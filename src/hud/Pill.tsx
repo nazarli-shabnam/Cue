@@ -13,6 +13,8 @@ export function Pill({ s }: { s: HudState }) {
           {s.tutor.instruction}
           {s.tutor.status && <span className="ml-2 text-amber-300">{s.tutor.status}</span>}
         </span>
+      ) : s.toast ? (
+        <span className="min-w-0 flex-1 truncate text-[13px] text-emerald-300">{s.toast}</span>
       ) : (
         <span className="min-w-0 flex-1 truncate text-[13px] text-white/80">{s.transcriptLine}</span>
       )}

@@ -1,9 +1,12 @@
 """A tiny OpenAI-compatible streaming server for tests and live checks (no network, no real key).
 
-Bearer 'sk-good' streams an answer; any other key gets 401. If the last user message contains SLOW the chunks are
-spaced 0.4 s apart so cancellation can be tested. Run directly to get {"port": N} on stdout."""
+A Bearer key starting with 'sk-good' streams an answer; any other key gets 401. If the last user message contains SLOW the chunks are
+spaced 0.4 s apart so cancellation can be tested. Run directly to get {"port": N} on stdout.
+Env: FAKE_LLM_FIRST_DELAY=<seconds> waits before answering; FAKE_LLM_LOG=<file> appends the Authorization header of
+each request (test keys only)."""
 import asyncio
 import json
+import os
 import sys
 
 ANSWER = ["- Shard by tenant id", "\n- Queue writes and batch them", "\n```python\nprint('hi')\n```\n"]
@@ -39,7 +42,11 @@ class FakeLLM:
             body = json.loads(await reader.readexactly(int(headers.get("content-length", "0"))) or b"{}")
             auth = headers.get("authorization", "")
             self.requests.append({"auth": auth, "body": body})
-            if auth != "Bearer sk-good":
+            if os.environ.get("FAKE_LLM_LOG"):
+                with open(os.environ["FAKE_LLM_LOG"], "a", encoding="utf8") as f:
+                    f.write(f"auth={auth}\n")
+            await asyncio.sleep(float(os.environ.get("FAKE_LLM_FIRST_DELAY", "0")))
+            if not auth.startswith("Bearer sk-good"):
                 writer.write(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
                 await writer.drain()
                 return

@@ -100,6 +100,16 @@ pub fn run() {
             });
             ctl::refresh_warning(&handle);
             #[cfg(debug_assertions)]
+            {
+                // debug-only switches used by verify\run-m5b-checks.ps1
+                if std::env::var_os("CUE_SET_KEY_FROM_CLIPBOARD").is_some() {
+                    ctl::key_from_clipboard(&handle);
+                }
+                if std::env::var_os("CUE_REMOVE_KEY").is_some() {
+                    ctl::key_remove(&handle);
+                }
+            }
+            #[cfg(debug_assertions)]
             if let Some(p) = std::env::var_os("CUE_TUTORIAL") {
                 runner::start_file(&handle, std::path::Path::new(&p));
             }

@@ -21,6 +21,7 @@ The HUD appears top-center as a small pill. Tray icon: show/hide HUD, switch mod
 | `Ctrl+Shift+Space` | Answer now / expand the card; press again to collapse |
 | `Ctrl+Shift+K` | Quick Type: type a question (Enter asks, Esc cancels). The one time the HUD takes focus |
 | `Ctrl+Shift+T` | Switch Copilot / Tutor |
+| `Ctrl+Alt+L` | Start / stop listening |
 | `Ctrl+Alt+Up/Down` | Scroll the card (claimed only while the card is open) |
 | `Ctrl+Shift+C` | Copy the code block (claimed only while a code block is showing) |
 | `Ctrl+Alt+Right/Left` | Tutorial: skip / go back one step (claimed only during a tutorial) |
@@ -67,7 +68,7 @@ For a local model use Ollama's `http://localhost:11434/v1` (no key needed for lo
 **Privacy:** the text of your question and the last few transcript lines are sent to the endpoint you configured, only when an answer is requested. Audio never leaves your machine. Nothing is stored by Cue.
 
 ## Live transcription
-Tray menu **Start / stop listening** (off by default). Your microphone is labelled **Me** and what the speakers play (WASAPI loopback) is labelled **Remote**; the pill shows the latest line and the card shows the last few. A mic line that is only the speakers' sound re-heard by the mic is dropped. Speech is recognised on this machine by Moonshine (English, tiny streaming model, about 45 MB, downloaded on first use). Audio is never written to disk; only text reaches the app, and the transcript is cleared when you start a new session.
+`Ctrl+Alt+L` or the tray item **Start / stop listening** (off by default). Your microphone is labelled **Me** and what the speakers play (WASAPI loopback) is labelled **Remote**; the pill shows the latest line and the card shows the last few. A mic line that is only the speakers' sound re-heard by the mic is dropped. Speech is recognised on this machine by Moonshine (English, tiny streaming model, about 45 MB, downloaded on first use). Audio is never written to disk; only text reaches the app, and the transcript is cleared when you start a new session.
 
 Debug builds can play a wav file instead of the devices: `CUE_AUDIO_FILE=<wav>` with `CUE_AUTOLISTEN=1` (and `CUE_AUDIO_CHANNEL=me|remote`).
 
@@ -79,7 +80,9 @@ pnpm typecheck
 powershell -STA -NoProfile -ExecutionPolicy Bypass -File verify\run-m1-checks.ps1   # drives the real hotkeys
 powershell -STA -NoProfile -ExecutionPolicy Bypass -File verify\run-m2-checks.ps1   # tutorial verification vs a test window; needs: pnpm exec vite build; cd src-tauri; cargo build --features tauri/custom-protocol
 powershell -NoProfile -File verify\run-m3-checks.ps1 [-Packaged]                    # sidecar: round trip, cancel-older, restart, no orphan after kill; same embedded build
-powershell -NoProfile -File verify\run-m4-checks.ps1 [-Packaged]                    # live transcription from a wav: lines, memory, CPU, idle CPU, no orphan
+powershell -STA -NoProfile -File verify\run-m5b-checks.ps1                          # API key: clipboard -> Credential Manager -> request (fake key; skips if a real key exists)
+powershell -STA -NoProfile -File verify\shoot-hud.ps1                              # screenshots of the HUD states (pill, answer, thinking, error) to look at
+powershell -NoProfile -File verify\run-m4-checks.ps1 [-Packaged]                    # live transcription from a wav: lines, memory, CPU, idle CPU, hotkey, no orphan
 powershell -NoProfile -File verify\measure-ram.ps1                                  # needs an embedded build, see script header
 ```
 Debug builds can set `CUE_UNPROTECTED=1` to turn capture protection off for screenshots (the HUD is otherwise invisible to capture).
