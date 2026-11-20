@@ -33,7 +33,10 @@ def score(query: str, name: str) -> float:
     return 0.5 * overlap
 
 
-def best(query: str, elements: list[Element], min_score: float = 0.3) -> Element | None:
+MIN_SCORE = 0.3
+
+
+def best(query: str, elements: list[Element], min_score: float = MIN_SCORE) -> Element | None:
     ranked = sorted(elements, key=lambda e: score(query, e.name), reverse=True)
     if ranked and score(query, ranked[0].name) >= min_score:
         return ranked[0]

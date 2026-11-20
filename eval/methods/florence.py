@@ -6,6 +6,7 @@ Task: phrase grounding ("Locate the phrases in the caption: <instruction>"); the
 """
 from __future__ import annotations
 
+import os
 import re
 import time
 from pathlib import Path
@@ -18,7 +19,7 @@ from tokenizers import Tokenizer
 from ..metrics import Box
 
 MODEL_DIR = Path(__file__).resolve().parents[2] / "models" / "florence-2-base-int8"
-SIZE = 768
+SIZE = int(os.environ.get("CUE_FLORENCE_SIZE", "768"))  # the vision encoder accepts other sizes (multiples of 32)
 MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 LAYERS, HEADS, HEAD_DIM = 6, 12, 64
@@ -32,8 +33,11 @@ class Florence:
     def __init__(self, model_dir: Path = MODEL_DIR):
         so = ort.SessionOptions()
         so.log_severity_level = 3
+        so.intra_op_num_threads = int(os.environ.get("CUE_FLORENCE_THREADS", "4"))  # default (all cores) was slower on the dev laptop
         mk = lambda n: ort.InferenceSession(str(model_dir / "onnx" / f"{n}_int8.onnx"), so, providers=["CPUExecutionProvider"])
         self.vision, self.embed, self.encoder = mk("vision_encoder"), mk("embed_tokens"), mk("encoder_model")
+        if os.environ.get("CUE_FLORENCE_VISION") == "fp32":  # fp32 vision encoder was faster than INT8 on the dev laptop
+            self.vision = ort.InferenceSession(str(model_dir / "onnx" / "vision_encoder.onnx"), so, providers=["CPUExecutionProvider"])
         self.decoder = ort.InferenceSession(str(model_dir / "onnx" / "decoder_model_merged_int8.onnx"), so, providers=["CPUExecutionProvider"])
         self.tok = Tokenizer.from_file(str(model_dir / "tokenizer.json"))
         self.past_names = [f"past_key_values.{i}.{a}.{b}" for i in range(LAYERS) for a in ("decoder", "encoder") for b in ("key", "value")]
