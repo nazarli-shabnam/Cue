@@ -1,4 +1,4 @@
-//! Global hotkeys. Three are always on; scroll/copy are claimed only while the card is open so they never
+//! Global hotkeys. Four are always on; scroll/copy are claimed only while the card is open so they never
 //! take keys from your IDE the rest of the time. Conflicts with other apps are reported, never fatal.
 use crate::settings::Hotkeys;
 use std::str::FromStr;
@@ -14,12 +14,13 @@ pub enum Action {
     ScrollUp,
     ScrollDown,
     CopyCode,
+    ListenToggle,
     TutorNext,
     TutorBack,
     TutorStop,
 }
 
-const ALWAYS_ON: [Action; 3] = [Action::AnswerToggle, Action::QuickType, Action::ModeToggle];
+const ALWAYS_ON: [Action; 4] = [Action::AnswerToggle, Action::QuickType, Action::ModeToggle, Action::ListenToggle];
 
 pub struct Keymap {
     entries: Vec<(Action, Shortcut, String)>,
@@ -37,6 +38,7 @@ impl Keymap {
             (Action::ScrollUp, &h.scroll_up),
             (Action::ScrollDown, &h.scroll_down),
             (Action::CopyCode, &h.copy_code),
+            (Action::ListenToggle, &h.listen_toggle),
             (Action::TutorNext, &h.tutor_next),
             (Action::TutorBack, &h.tutor_back),
             (Action::TutorStop, &h.tutor_stop),
@@ -154,7 +156,7 @@ mod tests {
     fn default_hotkeys_all_parse() {
         let (km, warnings) = Keymap::from_settings(&Hotkeys::default());
         assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!(km.entries.len(), 9);
+        assert_eq!(km.entries.len(), 10);
     }
 
     #[test]

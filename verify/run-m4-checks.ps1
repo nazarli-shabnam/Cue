@@ -86,6 +86,31 @@ Check 'idle listening (noise floor) <= 10% of one core' ($r2.Cpu -le 10) "avg $(
 Check 'no transcript lines from noise' (-not ($r2.Text -match 'transcript (final|interim)'))
 
 if ($Packaged -and (Test-Path $bundle)) { Start-Sleep -Milliseconds 500; Remove-Item -Recurse -Force $bundle -ErrorAction SilentlyContinue }
+# Round 3: the Ctrl+Alt+L hotkey starts and stops listening (no CUE_AUTOLISTEN)
+Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class Keys4 {
+  [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+  public static void Chord(byte[] mods, byte key) {
+    foreach (var m in mods) keybd_event(m, 0, 0, UIntPtr.Zero);
+    keybd_event(key, 0, 0, UIntPtr.Zero); keybd_event(key, 0, 2, UIntPtr.Zero);
+    foreach (var m in mods) keybd_event(m, 0, 2, UIntPtr.Zero);
+  }
+}
+'@
+Get-Process cue -ErrorAction SilentlyContinue | ForEach-Object { try { $_.Kill(); $_.WaitForExit(5000) | Out-Null } catch {} }
+Remove-Item $log -ErrorAction SilentlyContinue
+$env:CUE_AUDIO_FILE = $noise; $env:CUE_AUDIO_CHANNEL = 'remote'
+$cue = Start-Process -FilePath $Exe -PassThru -RedirectStandardError $log -RedirectStandardOutput (Join-Path $OutDir 'out.log') -WindowStyle Hidden
+Remove-Item Env:CUE_AUDIO_FILE, Env:CUE_AUDIO_CHANNEL
+try {
+  Start-Sleep -Seconds 3
+  [Keys4]::Chord(@(0x11, 0x12), 0x4C)   # Ctrl+Alt+L
+  Check 'hotkey Ctrl+Alt+L starts listening' (Wait-Log 'audio listening' 90)
+  [Keys4]::Chord(@(0x11, 0x12), 0x4C)
+  Check 'hotkey Ctrl+Alt+L stops listening' (Wait-Log 'audio stopped' 15)
+} finally { try { $cue.Kill() } catch {} }
+
 $bad = @($results | Where-Object { -not $_.Ok }).Count
 Write-Host "`n$($results.Count - $bad)/$($results.Count) passed"
 exit $bad
