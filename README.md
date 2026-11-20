@@ -86,11 +86,12 @@ Debug builds can set `CUE_UNPROTECTED=1` to turn capture protection off for scre
 uv pip install --python ml-sidecar\.venv\Scripts\python.exe -r eval\requirements.txt        # eval-only dependencies (ONNX Runtime, tokenizers, pillow)
 powershell -STA -NoProfile -ExecutionPolicy Bypass -File eval\collect.ps1             # builds eval\data\dev from Notepad + Settings (opens and closes its own windows)
 ml-sidecar\.venv\Scripts\python.exe -m eval.fetch_florence                          # one-time download of Florence-2-base INT8 ONNX (MIT) into models\r
-ml-sidecar\.venv\Scripts\python.exe -m eval.run --method uia --data eval\data\dev     # --method uia|ocr|icons|florence, --only icon, --limit N (evenly spaced), --out <file.md>
+ml-sidecar\.venv\Scripts\python.exe -m eval.run --method uia --data eval\data\dev     # --method uia|ocr|icons|hybrid|florence, --only icon, --exclude <json>, --limit N (evenly spaced), --out <file.md>
 ml-sidecar\.venv\Scripts\python.exe -m pytest eval ml-sidecar                       # unit tests
 powershell -STA -NoProfile -ExecutionPolicy Bypass -File verify\run-m6-checks.ps1     # Rust UI Automation module vs a real Notepad window (embedded debug build, like M2)
 ```
 Icon-only targets (OmniParser `icon_detect_v3`, MIT, exported to ONNX; CLIP ViT-B/32, MIT, for ranking): export once with `notebooks\export_icon_detect_v3.py` (needs CPU `torch`, only for this step; the same code is in `notebooks\export_icon_detect_v3.ipynb` for Colab) into `models\icon-detect-v3`, fetch CLIP with `python -m eval.fetch_clip`, then `python -m eval.detect_recall --data eval\data\screenspot --only icon --sizes 640` (proposal recall and latency) and `python -m eval.run --method icons --only icon --data eval\data\screenspot` (accuracy; also prints how often a kept candidate was correct).
+`--method hybrid` runs the staged pipeline (OCR text match first, then icon detector + `eval/methods/rules.py`: window caption buttons, OCR snapping, back arrow; `CUE_HYBRID_CLIP=1` adds a CLIP fallback) and prints per-rule coverage and stage timings.
 Optional unbiased benchmark: download the desktop and web parts of the Apache-2.0 ScreenSpot copy (`Voxel51/ScreenSpot` on Hugging Face, `data/pc_*`, `data/web_*`, `samples.json`) into `eval\data\screenspot`, then `python -m eval.import_screenspot` and run `eval.run --data eval\data\screenspot`. It is used for evaluation only, never for training.
 Tuning knobs: `CUE_OCR_THREADS`, `CUE_OCR_MAX_SIDE`, `CUE_FLORENCE_SIZE`, `CUE_FLORENCE_VISION=fp32`, `CUE_FLORENCE_THREADS`.
 `collect.ps1` refuses to run while a Notepad or Settings window is already open, because it screenshots and closes the windows it opens.
