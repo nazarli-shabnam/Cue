@@ -6,3 +6,4 @@ pub mod hooks;
 pub mod job;
 pub mod stealth;
 pub mod target;
+pub mod uia;

@@ -9,6 +9,7 @@ mod sidecar;
 mod tray;
 mod tutor;
 mod tutorials;
+mod uia_match;
 mod win32;
 mod windows;
 
@@ -19,6 +20,49 @@ use settings::Settings;
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Manager, State, WindowEvent};
+
+/// Debug only: `CUE_UIA_PROBE=<exe>|<instruction>` finds the app's window, lists its UIA elements, ranks them against
+/// the instruction and logs the best match as a window-relative DIP rect (the unit tutorials use). Used by verify\run-m6-checks.ps1.
+#[cfg(debug_assertions)]
+fn uia_probe() {
+    let Some(spec) = std::env::var("CUE_UIA_PROBE").ok() else { return };
+    let Some((exe, query)) = spec.split_once('|') else { return };
+    let (exe, query) = (exe.to_string(), query.to_string());
+    std::thread::spawn(move || {
+        let m = tutor::WindowMatch { exe: Some(exe), title: None };
+        let Some(h) = win32::target::find_window(&m) else { return eprintln!("[cue] uia probe: no window") };
+        let (frame, dpi) = win32::target::frame(h).unwrap();
+        let run = || {
+            let t = std::time::Instant::now();
+            win32::uia::elements(h).map(|e| (e, t.elapsed().as_millis()))
+        };
+        // The first call pays COM/UIA start-up and a freshly opened app may still be loading: retry once, then time a warm call.
+        let (els, cold) = match run().or_else(|_| {
+            std::thread::sleep(Duration::from_secs(1));
+            run()
+        }) {
+            Ok(v) => v,
+            Err(e) => return eprintln!("[cue] uia probe: error {e}"),
+        };
+        let ms = run().map(|(_, w)| w).unwrap_or(cold);
+        match uia_match::rank(&query, &els).first() {
+            Some((e, s)) => {
+                let k = 96.0 / dpi as f64;
+                let rel = |v: i32| (v as f64 * k).round() as i32;
+                eprintln!(
+                    "[cue] uia probe: elements={} cold_ms={cold} ms={ms} best='{}' score={s:.2} rel=[{},{},{},{}]",
+                    els.len(),
+                    e.name,
+                    rel(e.rect.x - frame.x),
+                    rel(e.rect.y - frame.y),
+                    rel(e.rect.w),
+                    rel(e.rect.h)
+                );
+            }
+            None => eprintln!("[cue] uia probe: elements={} cold_ms={cold} ms={ms} no match", els.len()),
+        }
+    });
+}
 
 #[tauri::command]
 fn hud_get(state: State<AppState>) -> HudState {
@@ -233,6 +277,8 @@ pub fn run() {
                     ctl::key_remove();
                 }
             }
+            #[cfg(debug_assertions)]
+            uia_probe();
             #[cfg(debug_assertions)]
             if let Some(p) = std::env::var_os("CUE_TUTORIAL") {
                 runner::start_file(&handle, std::path::Path::new(&p));
