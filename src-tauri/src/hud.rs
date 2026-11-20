@@ -28,6 +28,9 @@ pub struct Content {
     pub question: Option<String>,
     pub bullets: Vec<String>,
     pub code: Option<Code>,
+    /// Asked, nothing back yet or still streaming.
+    pub pending: bool,
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -43,6 +46,12 @@ impl Who {
             "me" => Some(Who::Me),
             "remote" => Some(Who::Remote),
             _ => None,
+        }
+    }
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Who::Me => "me",
+            Who::Remote => "remote",
         }
     }
     fn label(self) -> &'static str {
@@ -104,6 +113,11 @@ pub struct HudState {
     return_to: Phase,
     #[serde(skip)]
     pub listen: Listen,
+    /// Id of the newest answer request; older streams are ignored.
+    #[serde(skip)]
+    answer_id: u64,
+    #[serde(skip)]
+    last_asked: Option<String>,
 }
 
 impl Default for HudState {
@@ -120,6 +134,8 @@ impl Default for HudState {
             tutor: None,
             return_to: Phase::Pill,
             listen: Listen::Off,
+            answer_id: 0,
+            last_asked: None,
         }
     }
 }
@@ -220,6 +236,33 @@ impl HudState {
         }
     }
 
+    /// Start a new answer: clears the card and returns the id the sidecar must echo back.
+    pub fn begin_answer(&mut self, question: &str) -> u64 {
+        self.answer_id += 1;
+        self.last_asked = Some(question.to_string());
+        self.content = Content { question: Some(question.to_string()), pending: true, ..Content::default() };
+        self.answer_id
+    }
+
+    /// Streamed update for answer `id`; stale ids are ignored. Returns whether the card changed.
+    pub fn apply_answer(&mut self, id: u64, bullets: Vec<String>, code: Option<Code>, done: bool, error: Option<String>) -> bool {
+        if id != self.answer_id {
+            return false;
+        }
+        let new = Content { question: self.content.question.clone(), bullets, code, pending: !done, error };
+        if new == self.content {
+            return false;
+        }
+        self.content = new;
+        true
+    }
+
+    /// What opening the card should ask: the newest finished line from the other side, unless already asked.
+    pub fn pending_question(&self) -> Option<String> {
+        let l = self.lines.iter().rev().find(|l| l.who == Who::Remote && l.is_final)?;
+        (self.last_asked.as_deref() != Some(l.text.as_str())).then(|| l.text.clone())
+    }
+
     pub fn toggle_mode(&mut self) -> bool {
         self.mode = match self.mode {
             Mode::Copilot => Mode::Tutor,
@@ -318,6 +361,36 @@ mod tests {
         s.apply_audio("error", Some("No loopback device"));
         assert_eq!(s.transcript_line, "Audio problem: No loopback device");
         assert!(!s.apply_audio("bogus", None));
+    }
+
+    #[test]
+    fn answers_stream_in_and_stale_ones_are_ignored() {
+        let mut s = HudState::default();
+        let a = s.begin_answer("what is a mutex?");
+        assert!(s.content.pending && s.content.bullets.is_empty());
+        assert!(s.apply_answer(a, vec!["A lock".into()], None, false, None));
+        assert!(!s.apply_answer(a, vec!["A lock".into()], None, false, None), "unchanged");
+        let b = s.begin_answer("and a semaphore?");
+        assert!(!s.apply_answer(a, vec!["late".into()], None, true, None), "older request must not overwrite");
+        assert!(s.apply_answer(b, vec!["A counter".into()], None, true, Some("oops".into())));
+        assert!(!s.content.pending);
+        assert_eq!(s.content.error.as_deref(), Some("oops"));
+        assert_eq!(s.content.question.as_deref(), Some("and a semaphore?"));
+    }
+
+    #[test]
+    fn card_asks_the_newest_finished_remote_line_once() {
+        let mut s = HudState::default();
+        assert_eq!(s.pending_question(), None);
+        s.apply_line(Who::Me, 1, "my own words", true);
+        s.apply_line(Who::Remote, 1, "how would you scale this", false);
+        assert_eq!(s.pending_question(), None, "interim lines are not questions yet");
+        s.apply_line(Who::Remote, 1, "How would you scale this?", true);
+        assert_eq!(s.pending_question().as_deref(), Some("How would you scale this?"));
+        s.begin_answer("How would you scale this?");
+        assert_eq!(s.pending_question(), None, "already asked");
+        s.apply_line(Who::Remote, 2, "And the database?", true);
+        assert_eq!(s.pending_question().as_deref(), Some("And the database?"));
     }
 
     #[test]

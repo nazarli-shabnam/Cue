@@ -1,0 +1,47 @@
+"""`answer` request: stream a model reply and push it as `answer` events. A newer `answer` cancels this one
+(server-level cancel-older), so cancellation just stops quietly."""
+import time
+from typing import Any
+
+from . import answer_format
+from .client import LLMError, stream_chat
+from .prompt import build_messages
+
+EMIT_EVERY_S = 0.05
+
+
+def _event(request_id: str, text: str, done: bool, error: str | None = None) -> dict[str, Any]:
+    a = answer_format.parse(text)
+    ev: dict[str, Any] = {"request_id": request_id, "bullets": a.bullets, "done": done}
+    if a.code:
+        ev["code"] = a.code
+    if error:
+        ev["error"] = error
+    return ev
+
+
+async def answer(session, payload: dict[str, Any]) -> dict[str, Any]:
+    rid = str(payload.get("request_id", ""))
+    question = str(payload.get("question", "")).strip()
+    base_url = str(payload.get("base_url", ""))
+    model = str(payload.get("model", ""))
+    if not (rid and question and model and base_url.startswith(("http://", "https://"))):
+        session.emit("answer", _event(rid, "", True, "Invalid answer request"))
+        return {"ok": False}
+    messages = build_messages(question, payload.get("transcript") or [])
+    text, last = "", 0.0
+    try:
+        async for delta in stream_chat(base_url, payload.get("key") or None, model, messages):
+            text += delta
+            now = time.monotonic()
+            if now - last >= EMIT_EVERY_S:
+                last = now
+                session.emit("answer", _event(rid, text, False))
+    except LLMError as e:
+        session.emit("answer", _event(rid, text, True, str(e)))
+        return {"ok": False}
+    session.emit("answer", _event(rid, text, True, None if text.strip() else "The model returned no answer"))
+    return {"ok": True}
+
+
+HANDLERS = {"answer": answer}

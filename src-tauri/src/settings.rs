@@ -50,11 +50,27 @@ impl Default for HudLayout {
     }
 }
 
+/// Any OpenAI-compatible chat endpoint (OpenAI by default; Ollama is `http://localhost:11434/v1`). The API key lives
+/// in Windows Credential Manager, never here.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Llm {
+    pub base_url: String,
+    pub model: String,
+}
+
+impl Default for Llm {
+    fn default() -> Self {
+        Self { base_url: "https://api.openai.com/v1".into(), model: "gpt-4o-mini".into() }
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Settings {
     pub hotkeys: Hotkeys,
     pub hud: HudLayout,
+    pub llm: Llm,
 }
 
 impl Settings {
@@ -102,6 +118,15 @@ mod tests {
         assert_eq!(s.hotkeys.quick_type, "Ctrl+Alt+K");
         assert_eq!(s.hotkeys.answer_toggle, "Ctrl+Shift+Space");
         assert_eq!(s.hud.card_max_height, 340.0);
+    }
+
+    #[test]
+    fn llm_defaults_and_override() {
+        let (s, _) = Settings::parse("{}");
+        assert_eq!((s.llm.base_url.as_str(), s.llm.model.as_str()), ("https://api.openai.com/v1", "gpt-4o-mini"));
+        let (s, w) = Settings::parse(r#"{"llm":{"model":"llama3.2:3b","base_url":"http://localhost:11434/v1"}}"#);
+        assert!(w.is_none());
+        assert_eq!(s.llm.model, "llama3.2:3b");
     }
 
     #[test]
