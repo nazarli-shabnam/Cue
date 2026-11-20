@@ -15,7 +15,7 @@ function Wait-Log($pattern, $sec = 30) { $end = (Get-Date).AddSeconds($sec); whi
 function Sidecars($ppid) {
   $all = @(Get-CimInstance Win32_Process); $seen = @($ppid); $out = @(); $grew = $true
   while ($grew) { $grew = $false; foreach ($pr in $all) { if (($seen -contains $pr.ParentProcessId) -and -not ($seen -contains $pr.ProcessId)) { $seen += $pr.ProcessId; $grew = $true; if ($pr.Name -match '^(python|cue-sidecar)') { $out += $pr } } } }
-  , $out
+  $out  # not `, $out`: a wrapped array would defeat the Where-Object filters below
 }
 function Start-Cue {
   Remove-Item $log -ErrorAction SilentlyContinue

@@ -61,6 +61,20 @@ class Error(BaseModel):
     message: str
 
 
+class Kind(Enum):
+    transcript = 'transcript'
+    audio_status = 'audio_status'
+
+
+class Event(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    type: Literal['event']
+    kind: Kind
+    payload: dict[str, Any]
+
+
 class Cancelled(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
@@ -70,9 +84,11 @@ class Cancelled(BaseModel):
     kind: str
 
 
-class CueMessage(RootModel[Hello | HelloOk | Request | Result | Error | Cancelled]):
+class CueMessage(
+    RootModel[Hello | HelloOk | Request | Result | Error | Cancelled | Event]
+):
     root: Annotated[
-        Hello | HelloOk | Request | Result | Error | Cancelled,
+        Hello | HelloOk | Request | Result | Error | Cancelled | Event,
         Field(
             description='Every text frame between the Rust hub and the Python sidecar. Binary frames (audio/images) are raw and are not described here. Edit this file first; run protocol/gen.ps1 to regenerate the TS and Python types.',
             title='CueMessage',

@@ -1,7 +1,5 @@
-//! Debug-build-only canned content so the HUD can be exercised before the transcript (M4) and LLM (M5) exist.
+//! Debug-build-only canned content so the HUD can be exercised before the LLM (M5) exists.
 use crate::hud::{Code, Content};
-
-pub const TRANSCRIPT: &str = "…so how would you scale the write path?";
 
 pub fn sample() -> Content {
     Content {
