@@ -8,6 +8,8 @@ pub enum Phase {
     Pill,
     Card,
     QuickType,
+    /// Provider / API key panel. Takes keyboard focus like Quick Type but does not close when focus moves away.
+    Settings,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -24,6 +26,7 @@ pub struct Code {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Content {
     pub question: Option<String>,
     pub bullets: Vec<String>,
@@ -31,6 +34,8 @@ pub struct Content {
     /// Asked, nothing back yet or still streaming.
     pub pending: bool,
     pub error: Option<String>,
+    /// Button shown next to the error ("settings" opens the settings panel).
+    pub error_action: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -154,13 +159,13 @@ impl HudState {
         match self.phase {
             Phase::Pill => self.phase = Phase::Card,
             Phase::Card => self.phase = Phase::Pill,
-            Phase::QuickType => return false,
+            Phase::QuickType | Phase::Settings => return false,
         }
         true
     }
 
     pub fn begin_quick_type(&mut self) -> bool {
-        if self.phase == Phase::QuickType {
+        if matches!(self.phase, Phase::QuickType | Phase::Settings) {
             return false;
         }
         self.return_to = self.phase;
@@ -249,7 +254,7 @@ impl HudState {
         if id != self.answer_id {
             return false;
         }
-        let new = Content { question: self.content.question.clone(), bullets, code, pending: !done, error };
+        let new = Content { question: self.content.question.clone(), bullets, code, pending: !done, error, error_action: None };
         if new == self.content {
             return false;
         }
@@ -261,6 +266,24 @@ impl HudState {
     pub fn pending_question(&self) -> Option<String> {
         let l = self.lines.iter().rev().find(|l| l.who == Who::Remote && l.is_final)?;
         (self.last_asked.as_deref() != Some(l.text.as_str())).then(|| l.text.clone())
+    }
+
+    /// Open the settings panel over whatever is showing; closing returns to it.
+    pub fn begin_settings(&mut self) -> bool {
+        if self.phase == Phase::Settings {
+            return false;
+        }
+        self.return_to = if self.phase == Phase::QuickType { Phase::Card } else { self.phase };
+        self.phase = Phase::Settings;
+        true
+    }
+
+    pub fn end_settings(&mut self) -> bool {
+        if self.phase != Phase::Settings {
+            return false;
+        }
+        self.phase = self.return_to;
+        true
     }
 
     pub fn toggle_mode(&mut self) -> bool {
@@ -391,6 +414,24 @@ mod tests {
         assert_eq!(s.pending_question(), None, "already asked");
         s.apply_line(Who::Remote, 2, "And the database?", true);
         assert_eq!(s.pending_question().as_deref(), Some("And the database?"));
+    }
+
+    #[test]
+    fn settings_opens_over_the_pill_or_card_and_returns() {
+        let mut s = HudState::default();
+        assert!(s.begin_settings());
+        assert_eq!(s.phase, Phase::Settings);
+        assert!(!s.begin_settings(), "already open");
+        assert!(!s.toggle_card(), "the card hotkey is ignored while settings are open");
+        assert!(!s.begin_quick_type(), "no Quick Type on top of settings");
+        assert!(s.end_settings());
+        assert_eq!(s.phase, Phase::Pill);
+
+        s.toggle_card();
+        s.begin_settings();
+        s.end_settings();
+        assert_eq!(s.phase, Phase::Card);
+        assert!(!s.end_settings(), "nothing to close");
     }
 
     #[test]

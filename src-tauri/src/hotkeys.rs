@@ -1,4 +1,5 @@
-//! Global hotkeys. Four are always on; scroll/copy are claimed only while the card is open so they never
+//! Global hotkeys. Only two are bound by default (answer, Quick Type); everything else is a HUD button, and extra chords
+//! can be added in settings.json. Scroll/copy chords are claimed only while the card is open so they never
 //! take keys from your IDE the rest of the time. Conflicts with other apps are reported, never fatal.
 use crate::settings::Hotkeys;
 use std::str::FromStr;
@@ -46,6 +47,9 @@ impl Keymap {
         let mut entries = Vec::new();
         let mut warnings = Vec::new();
         for (action, text) in pairs {
+            if text.trim().is_empty() {
+                continue; // unbound on purpose (the HUD has a button for it)
+            }
             match Shortcut::from_str(text) {
                 Ok(sc) => entries.push((action, sc, text.clone())),
                 Err(e) => warnings.push(format!("Hotkey '{text}' is invalid: {e}")),
@@ -156,7 +160,16 @@ mod tests {
     fn default_hotkeys_all_parse() {
         let (km, warnings) = Keymap::from_settings(&Hotkeys::default());
         assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!(km.entries.len(), 10);
+        assert_eq!(km.entries.len(), 2, "only the two core shortcuts are bound by default");
+    }
+
+    #[test]
+    fn extra_chords_can_still_be_bound_and_empty_ones_are_skipped_silently() {
+        let h = Hotkeys { listen_toggle: "Ctrl+Alt+L".into(), ..Hotkeys::default() };
+        let (km, warnings) = Keymap::from_settings(&h);
+        assert!(warnings.is_empty());
+        assert!(km.entry(Action::ListenToggle).is_some());
+        assert!(km.entry(Action::ModeToggle).is_none());
     }
 
     #[test]

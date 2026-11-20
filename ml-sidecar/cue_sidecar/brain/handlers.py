@@ -44,4 +44,22 @@ async def answer(session, payload: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True}
 
 
-HANDLERS = {"answer": answer}
+async def llm_test(session, payload: dict[str, Any]) -> dict[str, Any]:
+    """Settings panel "Test": one tiny request to prove the address, model and key work. Never raises."""
+    base_url, model = str(payload.get("base_url", "")), str(payload.get("model", ""))
+    if not (model and base_url.startswith(("http://", "https://"))):
+        return {"ok": False, "message": "Provider or model is missing"}
+    messages = [{"role": "user", "content": "Reply with the single word OK."}]
+    stream = stream_chat(base_url, payload.get("key") or None, model, messages, timeout_s=15, max_tokens=5)
+    try:
+        await anext(stream)  # the first token (or a clean end) means the service accepted us
+    except StopAsyncIteration:
+        pass
+    except LLMError as e:
+        return {"ok": False, "message": str(e)}
+    finally:
+        await stream.aclose()
+    return {"ok": True}
+
+
+HANDLERS = {"answer": answer, "llm_test": llm_test}

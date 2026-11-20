@@ -10,6 +10,9 @@ use std::thread::ThreadId;
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder};
 use windows::Win32::Foundation::HWND;
 
+/// The pill carries buttons now; an older settings.json with a narrow pill_width must not squeeze them.
+const MIN_PILL_WIDTH: f64 = 440.0;
+
 static MAIN_THREAD: OnceLock<ThreadId> = OnceLock::new();
 
 pub fn mark_main_thread() {
@@ -70,7 +73,9 @@ pub fn create_hud(app: &AppHandle) -> Result<(), String> {
         .visible(false)
         .build()
         .map_err(|e| e.to_string())?;
-    win.set_ignore_cursor_events(true).map_err(|e| e.to_string())?; // read-only: clicks pass through
+    // Clickable (buttons, wheel) but never activated: WS_EX_NOACTIVATE + MA_NOACTIVATE keep focus on the user's app.
+    // The window is sized to its content, so it never covers clickable area it is not drawing.
+    win.set_ignore_cursor_events(false).map_err(|e| e.to_string())?;
     layout(app, Phase::Pill);
     show_hud(app)
 }
@@ -107,8 +112,8 @@ pub fn layout(app: &AppHandle, phase: Phase) {
     let st = app.state::<AppState>();
     let cfg = &st.settings.hud;
     let (w, h) = match phase {
-        Phase::Pill => (cfg.pill_width, cfg.pill_height),
-        Phase::Card | Phase::QuickType => (cfg.card_width, *st.card_height.lock().unwrap()),
+        Phase::Pill => (cfg.pill_width.max(MIN_PILL_WIDTH), cfg.pill_height),
+        Phase::Card | Phase::QuickType | Phase::Settings => (cfg.card_width, *st.card_height.lock().unwrap()),
     };
     let mons = dpi::monitors();
     let Some(m) = mons.iter().find(|m| m.primary).or(mons.first()) else { return };
@@ -129,12 +134,11 @@ pub fn on_display_change(app: &AppHandle) {
     reassert(app);
 }
 
-/// Quick Type on/off: make the HUD focusable + clickable (on) or read-only + click-through (off).
+/// Typing on/off (Quick Type, settings): make the HUD focusable (on) or never-activated again (off). Clicks work either way.
 pub fn set_interactive(app: &AppHandle, on: bool) {
     if let Some(w) = app.get_webview_window("hud") {
         // tao first (each call rewrites the window style), our flags last
         let _ = w.set_focusable(on);
-        let _ = w.set_ignore_cursor_events(!on);
     }
     if let Ok(raw) = raw_hwnd(app, "hud") {
         let _ = on_main(app, move || stealth::set_interactive(HWND(raw as *mut c_void), on));

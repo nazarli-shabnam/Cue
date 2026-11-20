@@ -2,15 +2,16 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef } from "react";
 import type { HudState } from "../shared/events";
-import { Dot, ModeChip } from "./Chrome";
+import { act, IconButton, Icons, ListenButton, ModeChip } from "./Chrome";
 import { CodeBlock } from "./CodeBlock";
+import { SettingsPanel } from "./SettingsPanel";
 
 const SCROLL_STEP = 110;
 
 export function Card({ s }: { s: HudState }) {
   const body = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const { question, bullets, code, pending, error } = s.content;
+  const { question, bullets, code, pending, error, errorAction } = s.content;
   const typing = s.phase === "quicktype";
 
   // Scrolling is hotkey-driven (the HUD is never focused or clicked in read-only mode).
@@ -30,13 +31,29 @@ export function Card({ s }: { s: HudState }) {
     if (typing) input.current?.focus();
   }, [typing]);
 
+  if (s.phase === "settings") return <SettingsPanel />;
+
   return (
     <div className="cue-in flex max-h-[340px] flex-col rounded-2xl border border-white/10 bg-[rgba(14,14,20,0.93)]">
-      <div className="flex shrink-0 items-center gap-3 px-4 pb-1 pt-3">
-        <Dot listening={s.listening} />
+      <div className="flex shrink-0 items-center gap-1 px-2 pb-1 pt-2">
+        <ListenButton listening={s.listening} />
         <ModeChip mode={s.mode} />
         <span className="flex-1" />
-        {s.toast && <span className="text-[11px] text-emerald-300">{s.toast}</span>}
+        {s.toast && <span className="mr-1 text-[11px] text-emerald-300">{s.toast}</span>}
+        <IconButton label="Ask a question" onClick={() => act("ask")}>
+          {Icons.ask}
+        </IconButton>
+        {code && (
+          <IconButton label="Copy code" onClick={() => act("copy")}>
+            {Icons.copy}
+          </IconButton>
+        )}
+        <IconButton label="Settings" onClick={() => act("settings")}>
+          {Icons.settings}
+        </IconButton>
+        <IconButton label="Hide answer" onClick={() => act("collapse")}>
+          {Icons.collapse}
+        </IconButton>
       </div>
 
       {/* bottom edge fades so cut-off content reads as "scrollable" (scroll with the hotkeys) */}
@@ -84,7 +101,22 @@ export function Card({ s }: { s: HudState }) {
         {code && <CodeBlock code={code} />}
 
         {pending && bullets.length === 0 && !code && <p className="text-[13px] text-white/45">Thinking…</p>}
-        {error && <p className="mt-1 text-[12px] text-amber-300">{error}</p>}
+        {error && (
+          <p className="mt-1 flex items-center gap-2 text-[12px] text-amber-300">
+            <span>{error}</span>
+            {errorAction === "settings" && (
+              <button
+                type="button"
+                tabIndex={-1}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => act("settings")}
+                className="rounded-md bg-white/10 px-2 py-0.5 text-white/90 hover:bg-white/20"
+              >
+                Open settings
+              </button>
+            )}
+          </p>
+        )}
 
         {!question && !typing && <p className="text-[13px] text-white/45">Waiting for a question…</p>}
       </div>

@@ -252,7 +252,7 @@ fn consume(app: AppHandle, rx: Receiver<InputEvent>) {
 }
 
 fn tutorials_dir(app: &AppHandle) -> std::path::PathBuf {
-    app.path().app_config_dir().unwrap_or_default().join("tutorials")
+    app.state::<crate::ctl::AppState>().config_dir.join("tutorials")
 }
 
 pub fn list(app: &AppHandle) -> (Vec<tutorials::Entry>, Vec<String>) {
