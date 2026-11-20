@@ -54,6 +54,7 @@ def load(directory: str | Path, limit: int | None = None) -> list[Item]:
                     elements=[Element(e["name"], e.get("role", ""), _box(e["bbox"])) for e in o.get("elements", [])],
                 )
             )
-            if limit and len(items) >= limit:
-                break
+    if limit and len(items) > limit:  # evenly spaced subset, so a small run still covers every platform and target type
+        step = len(items) / limit
+        items = [items[int(i * step)] for i in range(limit)]
     return items

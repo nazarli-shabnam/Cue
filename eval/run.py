@@ -44,7 +44,7 @@ def render(name: str, r: dict) -> str:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="eval.run")
-    ap.add_argument("--method", required=True, choices=["uia", "florence"])
+    ap.add_argument("--method", required=True, choices=["uia", "florence", "ocr"])
     ap.add_argument("--data", required=True)
     ap.add_argument("--limit", type=int)
     ap.add_argument("--out")
