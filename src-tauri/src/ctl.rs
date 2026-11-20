@@ -1,9 +1,9 @@
 //! Controller: applies HUD actions to the state machine, then syncs windows, hotkeys and the webview.
 //! Every state change goes through `mutate`; side effects live only in `sync`.
 use crate::hotkeys::{Action, Keymap};
-use crate::hud::{Content, HudState, Listen, Mode, Phase, Who};
+use crate::hud::{HudState, Listen, Mode, Phase, Who};
 use crate::settings::Settings;
-use crate::win32::focus;
+use crate::win32::{cred, focus};
 use crate::windows;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -126,6 +126,34 @@ pub fn audio_event(app: &AppHandle, kind: &str, p: &serde_json::Value) {
             #[cfg(debug_assertions)]
             eprintln!("[cue] transcript {} {} t_ms={}", if fin { "final" } else { "interim" }, p["channel"], p["t_ms"]); // no text in logs
             mutate(app, |s| s.apply_line(who, id, text, fin));
+            #[cfg(debug_assertions)]
+            if fin && who == Who::Remote && std::env::var_os("CUE_AUTOASK").is_some() && !AUTO_ASKED.swap(true, Ordering::Relaxed) {
+                ask(app, text);
+            }
+        }
+        "answer" => {
+            let Some(id) = p["request_id"].as_str().and_then(|s| s.parse::<u64>().ok()) else { return };
+            let bullets: Vec<String> =
+                p["bullets"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default();
+            let code = p["code"]["text"].as_str().map(|t| crate::hud::Code {
+                lang: p["code"]["lang"].as_str().unwrap_or("text").to_string(),
+                text: t.to_string(),
+            });
+            let done = p["done"].as_bool().unwrap_or(false);
+            let error = p["error"].as_str().map(String::from);
+            #[cfg(debug_assertions)]
+            if let Some((aid, t)) = *ASK_AT.lock().unwrap() {
+                if aid == id && (done || !bullets.is_empty()) {
+                    eprintln!("[cue] answer {} id={id} after {} ms bullets={}", if done { "done" } else { "first" }, t.elapsed().as_millis(), bullets.len());
+                    if done {
+                        eprintln!("[cue] answer error={}", error.is_some());
+                        if let Some(e) = &error {
+                            eprintln!("[cue] answer error text: {e}"); // fixed messages only: no key, no response body
+                        }
+                    }
+                }
+            }
+            mutate(app, |s| s.apply_answer(id, bullets, code, done, error));
         }
         "audio_status" => {
             let state = p["state"].as_str().unwrap_or("");
@@ -213,32 +241,105 @@ pub fn dispatch(app: &AppHandle, action: Action) {
     }
 }
 
-#[cfg(debug_assertions)]
-fn fill_sample_if_empty(c: &mut Content) {
-    if c.question.is_none() {
-        *c = crate::dev_mock::sample();
-    }
-}
-#[cfg(not(debug_assertions))]
-fn fill_sample_if_empty(_c: &mut Content) {}
-
-#[cfg(debug_assertions)]
-fn mock_answer(q: &str) -> Content {
-    crate::dev_mock::answer_for(q)
-}
-#[cfg(not(debug_assertions))]
-fn mock_answer(q: &str) -> Content {
-    Content { question: Some(q.to_string()), ..Content::default() }
-}
-
 fn answer_toggle(app: &AppHandle) {
+    let mut question = None;
     mutate(app, |s| {
         let changed = s.toggle_card();
         if changed && s.card_open() {
-            fill_sample_if_empty(&mut s.content);
+            question = s.pending_question();
         }
         changed
     });
+    if let Some(q) = question {
+        ask(app, &q);
+    }
+}
+
+const KEY_TARGET: &str = "Cue/llm-api-key";
+
+fn is_local(url: &str) -> bool {
+    ["://localhost", "://127.0.0.1", "://[::1]"].iter().any(|p| url.contains(p))
+}
+
+/// Ask the model. The key is read from Credential Manager here and travels only over the authenticated local socket.
+pub fn ask(app: &AppHandle, question: &str) {
+    let question = question.trim().to_string();
+    if question.is_empty() {
+        return;
+    }
+    let st = app.state::<AppState>();
+    let (mut base_url, model) = (st.settings.llm.base_url.clone(), st.settings.llm.model.clone());
+    let mut key = cred::get(KEY_TARGET);
+    #[cfg(debug_assertions)]
+    {
+        if let Ok(u) = std::env::var("CUE_LLM_BASE_URL") {
+            base_url = u;
+        }
+        if let Ok(k) = std::env::var("CUE_API_KEY") {
+            key = Some(k);
+        }
+    }
+    let transcript: Vec<serde_json::Value> = st
+        .hud
+        .lock()
+        .unwrap()
+        .lines
+        .iter()
+        .map(|l| serde_json::json!({"who": l.who.as_str(), "text": l.text}))
+        .collect();
+    let mut id = 0;
+    mutate(app, |s| {
+        id = s.begin_answer(&question); // clears the card and shows "thinking" right away
+        true
+    });
+    #[cfg(debug_assertions)]
+    {
+        *ASK_AT.lock().unwrap() = Some((id, std::time::Instant::now()));
+    }
+    if key.is_none() && !is_local(&base_url) {
+        mutate(app, |s| {
+            s.apply_answer(id, vec![], None, true, Some("Add an API key: tray menu, Set API key from clipboard".into()))
+        });
+        return;
+    }
+    let handle = app.state::<crate::sidecar::Handle>().inner().clone();
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let payload = serde_json::json!({
+            "request_id": id.to_string(), "question": question, "transcript": transcript,
+            "base_url": base_url, "model": model, "key": key,
+        });
+        if let crate::sidecar::Reply::Error(e) = handle.request("answer", payload).await {
+            let msg = format!("The assistant is not available: {e}");
+            mutate(&app, |s| s.apply_answer(id, vec![], None, true, Some(msg.clone())));
+        }
+    });
+}
+
+#[cfg(debug_assertions)]
+static ASK_AT: Mutex<Option<(u64, std::time::Instant)>> = Mutex::new(None);
+#[cfg(debug_assertions)]
+static AUTO_ASKED: AtomicBool = AtomicBool::new(false);
+
+fn key_valid(k: &str) -> bool {
+    (8..=400).contains(&k.len()) && k.chars().all(|c| c.is_ascii_graphic())
+}
+
+/// Tray: store the clipboard text as the API key.
+pub fn key_from_clipboard(app: &AppHandle) {
+    let text = app.clipboard().read_text().unwrap_or_default();
+    let key = text.trim();
+    if !key_valid(key) {
+        return flash(app, "Clipboard does not hold an API key");
+    }
+    match cred::set(KEY_TARGET, key) {
+        Ok(()) => flash(app, "API key saved"),
+        Err(_) => flash(app, "Could not save the key"),
+    }
+}
+
+pub fn key_remove(app: &AppHandle) {
+    flash(app, if cred::delete(KEY_TARGET) { "API key removed" } else { "No API key was saved" });
 }
 
 pub fn quick_type_begin(app: &AppHandle) {
@@ -256,15 +357,14 @@ pub fn quick_type_begin(app: &AppHandle) {
 pub fn quick_type_end(app: &AppHandle, submitted: Option<String>, restore: bool) {
     let has_text = submitted.is_some();
     let ended = mutate(app, |s| {
-        let ch = s.end_quick_type(submitted.clone());
-        if ch && has_text {
-            s.content = mock_answer(submitted.as_deref().unwrap_or_default());
-        }
-        ch
+        s.end_quick_type(submitted.clone())
     });
     if ended && restore {
         let prev = app.state::<AppState>().prev_fg.swap(0, Ordering::Relaxed);
         focus::activate(prev);
+    }
+    if ended && has_text {
+        ask(app, submitted.as_deref().unwrap_or_default());
     }
 }
 

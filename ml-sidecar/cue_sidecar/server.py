@@ -11,6 +11,7 @@ from websockets.exceptions import ConnectionClosed
 
 from . import __version__
 from .audio import handlers as audio_handlers
+from .brain import handlers as brain_handlers
 from .protocol import Cancelled, Code, Error, Event, Hello, HelloOk, Kind, Request, Result
 
 AUTH_FAILED = 4401
@@ -27,7 +28,7 @@ async def echo(session: "Session", payload: dict[str, Any]) -> dict[str, Any]:
 
 
 Handler = Callable[["Session", dict[str, Any]], Awaitable[dict[str, Any]]]
-HANDLERS: dict[str, Handler] = {"ping": ping, "echo": echo, **audio_handlers.HANDLERS}
+HANDLERS: dict[str, Handler] = {"ping": ping, "echo": echo, **audio_handlers.HANDLERS, **brain_handlers.HANDLERS}
 
 
 def _dump(msg: Any) -> str:

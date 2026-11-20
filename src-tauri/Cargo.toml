@@ -28,6 +28,7 @@ features = [
   "Win32_Graphics_Dwm",
   "Win32_Graphics_Gdi",
   "Win32_Security",
+  "Win32_Security_Credentials",
   "Win32_System_JobObjects",
   "Win32_System_Performance",
   "Win32_UI_Input_KeyboardAndMouse",

@@ -1,6 +1,5 @@
 mod ctl;
 #[cfg(debug_assertions)]
-mod dev_mock;
 mod hotkeys;
 mod hud;
 mod runner;

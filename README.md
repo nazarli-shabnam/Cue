@@ -14,7 +14,7 @@ pnpm install
 pnpm tauri dev      # first build takes a few minutes; later ones ~15 s
 ```
 
-The HUD appears top-center as a small pill. Debug builds show mock content (real transcript and answers arrive in M4/M5). Tray icon: show/hide HUD, switch mode, start/stop a tutorial, quit. If port 1420 is busy, stop the old Vite/Node process.
+The HUD appears top-center as a small pill. Tray icon: show/hide HUD, switch mode, start/stop listening, set/remove the API key, start/stop a tutorial, quit. If port 1420 is busy, stop the old Vite/Node process.
 
 | Hotkey | Action |
 |---|---|
@@ -55,6 +55,17 @@ powershell -File protocol\gen.ps1 -Check                                   # fai
 ```
 Debug builds run the sidecar from `ml-sidecar\.venv`; a `cue-sidecar\cue-sidecar.exe` next to `cue.exe` takes precedence. `CUE_SIDECAR_PROBE=<n>` (debug only) logs ping round-trip percentiles.
 
+## Answers
+Open the card (`Ctrl+Shift+Space`) and Cue asks the model about the newest finished line from **Remote**; **Quick Type** (`Ctrl+Shift+K`) asks whatever you type. The last few transcript lines go along as context, and the answer streams into the card as short bullets and, when needed, one code block. A newer question cancels the older one.
+
+Any OpenAI-compatible endpoint works. Set it in `settings.json` (`%APPDATA%\dev.cue.app`):
+```json
+{ "llm": { "base_url": "https://api.openai.com/v1", "model": "gpt-4o-mini" } }
+```
+For a local model use Ollama's `http://localhost:11434/v1` (no key needed for localhost). Put your API key on the clipboard and choose **Set API key from clipboard** in the tray; it is stored in Windows Credential Manager (never in a file, the command line or a log). **Remove API key** deletes it.
+
+**Privacy:** the text of your question and the last few transcript lines are sent to the endpoint you configured, only when an answer is requested. Audio never leaves your machine. Nothing is stored by Cue.
+
 ## Live transcription
 Tray menu **Start / stop listening** (off by default). Your microphone is labelled **Me** and what the speakers play (WASAPI loopback) is labelled **Remote**; the pill shows the latest line and the card shows the last few. A mic line that is only the speakers' sound re-heard by the mic is dropped. Speech is recognised on this machine by Moonshine (English, tiny streaming model, about 45 MB, downloaded on first use). Audio is never written to disk; only text reaches the app, and the transcript is cleared when you start a new session.
 
@@ -74,6 +85,7 @@ powershell -NoProfile -File verify\measure-ram.ps1                              
 Debug builds can set `CUE_UNPROTECTED=1` to turn capture protection off for screenshots (the HUD is otherwise invisible to capture).
 
 ## Done
+- **M5** LLM answers: streaming bullets/code in the card from any OpenAI-compatible endpoint, key in Credential Manager, newest question wins. 11 live checks pass against a local fake model server (first bullets about 300 ms after asking with an instant server).
 - **M4** live transcription: mic ("Me") and speakers ("Remote") through Moonshine, echo gate, transcript on the pill and card. 11 live checks pass (about 100 MB private memory, 3-4% of a core idle, about 20-30% of a core on continuous speech).
 - **M3** sidecar skeleton: authenticated local WebSocket, schema-first protocol, cancel-older requests, Job Object lifetime, supervised restart, PyInstaller `--onedir` build.
 - **M0** spike (`spikes/m0-stealth`): capture-excluded, non-activating HUD; click-through canvas; physical-pixel accuracy.
@@ -82,5 +94,4 @@ Debug builds can set `CUE_UNPROTECTED=1` to turn capture protection off for scre
 
 ## To do
 - Manual checks: OBS, Zoom/Teams, other display scales, mixed-DPI, sleep/resume, monitor plug/unplug, 3 repeat RAM runs on a release build.
-- M5 LLM answers.
 - M6-M8 UI grounding model (UIA first, fine-tuned Florence-2), M9 tutorial-to-overlay, M10 packaging.

@@ -11,6 +11,8 @@ export interface Content {
   question: string | null;
   bullets: string[];
   code: Code | null;
+  pending: boolean;
+  error: string | null;
 }
 
 export interface Line {

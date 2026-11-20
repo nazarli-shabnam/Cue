@@ -10,7 +10,7 @@ const SCROLL_STEP = 110;
 export function Card({ s }: { s: HudState }) {
   const body = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const { question, bullets, code } = s.content;
+  const { question, bullets, code, pending, error } = s.content;
   const typing = s.phase === "quicktype";
 
   // Scrolling is hotkey-driven (the HUD is never focused or clicked in read-only mode).
@@ -82,6 +82,9 @@ export function Card({ s }: { s: HudState }) {
         )}
 
         {code && <CodeBlock code={code} />}
+
+        {pending && bullets.length === 0 && !code && <p className="text-[13px] text-white/45">Thinking…</p>}
+        {error && <p className="mt-1 text-[12px] text-amber-300">{error}</p>}
 
         {!question && !typing && <p className="text-[13px] text-white/45">Waiting for a question…</p>}
       </div>
