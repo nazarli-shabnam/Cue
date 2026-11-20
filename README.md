@@ -28,7 +28,7 @@ Anything else can be bound in `%APPDATA%\dev.cue.app\settings.json` (created on 
 ## Tutorials
 Start one from the tray (**Start tutorial: ...**). Cue draws a ring on the target, watches your real clicks and hotkeys, and advances only when you do the right thing (a click needs button down *and* up inside the ring, over the right window). Input is never blocked or recorded: the mouse hook runs for the session, the keyboard hook only during hotkey steps and only matches the expected chord. The pill shows `step/total` and the instruction.
 
-A built-in `Notepad basics` sample ships with the app. Add your own as `*.json` files in `%APPDATA%\dev.cue.app	utorials\` (up to 8 listed in the tray; a bad file shows an error instead of crashing):
+A built-in `Notepad basics` sample ships with the app. Add your own as `*.json` files in `%APPDATA%\dev.cue.app\tutorials\` (up to 8 listed in the tray; a bad file shows an error instead of crashing):
 
 ```json
 { "version": 1, "title": "Notepad basics",
@@ -45,7 +45,7 @@ A built-in `Notepad basics` sample ships with the app. Add your own as `*.json` 
 A Python process (`ml-sidecar/`) that Rust launches under a Job Object (it dies with the app) and talks to over a local WebSocket: `127.0.0.1`, random port, and a per-launch token that is passed on stdin, never on the command line. If it is missing or crashes, the app keeps working, the pill shows `!`, and it is restarted with backoff. Messages are defined in `protocol/messages.schema.json`; edit that first, then run `protocol\gen.ps1` to regenerate `src/shared/protocol.ts` and `ml-sidecar/cue_sidecar/protocol.py`.
 ```powershell
 uv venv --python 3.12 ml-sidecar\.venv
-uv pip install --python ml-sidecar\.venv\Scripts\python.exe -r ml-sidecarequirements.txt
+uv pip install --python ml-sidecar\.venv\Scripts\python.exe -r ml-sidecar\requirements.txt
 ml-sidecar\.venv\Scripts\python.exe -m pytest ml-sidecar                  # sidecar tests
 powershell -File ml-sidecar\build.ps1                                      # packaged build (PyInstaller --onedir), prints size and cold start
 powershell -File protocol\gen.ps1 -Check                                   # fails if generated types are stale
@@ -79,6 +79,18 @@ powershell -NoProfile -File verify\run-m4-checks.ps1 [-Packaged]                
 powershell -NoProfile -File verify\measure-ram.ps1                                  # needs an embedded build, see script header
 ```
 Debug builds can set `CUE_UNPROTECTED=1` to turn capture protection off for screenshots (the HUD is otherwise invisible to capture).
+
+## Eval
+`eval/` measures how well a method finds a UI element from an instruction (click-in-box accuracy and CPU latency) before any model is trained. Datasets are for evaluation only and are never committed (`eval/data/` and `models/` are git-ignored).
+```powershell
+uv pip install --python ml-sidecar\.venv\Scripts\python.exe -r eval\requirements.txt        # eval-only dependencies (ONNX Runtime, tokenizers, pillow)
+powershell -STA -NoProfile -ExecutionPolicy Bypass -File eval\collect.ps1             # builds eval\data\dev from Notepad + Settings (opens and closes its own windows)
+ml-sidecar\.venv\Scripts\python.exe -m eval.fetch_florence                          # one-time download of Florence-2-base INT8 ONNX (MIT) into models\r
+ml-sidecar\.venv\Scripts\python.exe -m eval.run --method uia --data eval\data\dev     # --method florence, --limit N, --out <file.md>
+ml-sidecar\.venv\Scripts\python.exe -m pytest eval ml-sidecar                       # unit tests
+powershell -STA -NoProfile -ExecutionPolicy Bypass -File verify\run-m6-checks.ps1     # Rust UI Automation module vs a real Notepad window (embedded debug build, like M2)
+```
+`collect.ps1` refuses to run while a Notepad or Settings window is already open, because it screenshots and closes the windows it opens.
 
 ## Done
 - **M5** LLM answers: streaming bullets/code in the card from any OpenAI-compatible endpoint, key in Credential Manager, newest question wins. 11 live checks pass against a local fake model server (first bullets about 300 ms after asking with an instant server).

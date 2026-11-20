@@ -19,3 +19,5 @@ ml-sidecar/dist/
 __pycache__/
 .pytest_cache/
 *.spec
+
+eval/data/
