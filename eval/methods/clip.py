@@ -1,0 +1,79 @@
+"""CLIP ViT-B/32 (ONNX, MIT) text-vs-crop similarity for ranking icon candidates. CPU, no torch.
+
+Fetch weights: python -m eval.fetch_clip (-> models/clip-vit-b32, gitignored).
+Env: CUE_CLIP_VISION=int8|fp32 (default int8), CUE_CLIP_THREADS (default 4).
+"""
+from __future__ import annotations
+
+import os
+import re
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+from tokenizers import Tokenizer
+
+DIR = Path(__file__).resolve().parents[2] / "models" / "clip-vit-b32"
+MEAN = np.array([0.48145466, 0.4578275, 0.40821073], dtype=np.float32)
+STD = np.array([0.26862954, 0.26130258, 0.27577711], dtype=np.float32)
+TEMPLATES = ("an icon of {}", "a {} button icon")
+_FILLER = re.compile(r"\b(click|press|tap|open|select|the|a|an|on|this|that|button|icon|to)\b", re.I)
+
+_vision = _text = _tok = None
+
+
+def _load():
+    global _vision, _text, _tok
+    if _vision is None:
+        import onnxruntime as ort
+
+        so = ort.SessionOptions()
+        so.log_severity_level = 3
+        so.intra_op_num_threads = int(os.environ.get("CUE_CLIP_THREADS", "4"))
+        v = "vision_model.onnx" if os.environ.get("CUE_CLIP_VISION") == "fp32" else "vision_model_int8.onnx"
+        _vision = ort.InferenceSession(str(DIR / "onnx" / v), so, providers=["CPUExecutionProvider"])
+        _text = ort.InferenceSession(str(DIR / "onnx" / "text_model_int8.onnx"), so, providers=["CPUExecutionProvider"])
+        _tok = Tokenizer.from_file(str(DIR / "tokenizer.json"))
+    return _vision, _text, _tok
+
+
+def phrase(instruction: str) -> str:
+    return re.sub(r"\s+", " ", _FILLER.sub(" ", instruction)).strip() or instruction.strip()
+
+
+def prep_crop(img: Image.Image, box: tuple[float, float, float, float], margin: float = 0.1) -> np.ndarray:
+    """Normalized box -> (3,224,224): the box plus a little context, squared up with edge padding, CLIP-normalized."""
+    w, h = img.size
+    x1, y1, x2, y2 = box[0] * w, box[1] * h, box[2] * w, box[3] * h
+    side = max(x2 - x1, y2 - y1) * (1 + 2 * margin)
+    side = max(side, 8.0)
+    cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
+    crop = img.convert("RGB").crop((round(cx - side / 2), round(cy - side / 2), round(cx + side / 2), round(cy + side / 2)))
+    crop = crop.resize((224, 224), Image.BICUBIC)  # out-of-image area is black: fine for CLIP at this scale
+    return ((np.asarray(crop, dtype=np.float32) / 255.0 - MEAN) / STD).transpose(2, 0, 1)
+
+
+def embed_text(instruction: str) -> np.ndarray:
+    _, text, tok = _load()
+    p = phrase(instruction)
+    ids = [tok.encode(t.format(p)).ids for t in TEMPLATES]
+    n = max(map(len, ids))
+    arr = np.array([i + [0] * (n - len(i)) for i in ids], dtype=np.int64)  # pooling takes the EOS (largest id) position
+    e = text.run(None, {"input_ids": arr})[0]
+    e = e / np.linalg.norm(e, axis=1, keepdims=True)
+    m = e.mean(axis=0)
+    return m / np.linalg.norm(m)
+
+
+def embed_crops(img: Image.Image, boxes: list) -> np.ndarray:
+    vision, _, _ = _load()
+    x = np.stack([prep_crop(img, b) for b in boxes])
+    e = vision.run(None, {"pixel_values": x})[0]
+    return e / np.linalg.norm(e, axis=1, keepdims=True)
+
+
+def rank(img: Image.Image, boxes: list, instruction: str) -> list[float]:
+    """Cosine similarity of the instruction with each candidate crop."""
+    if not boxes:
+        return []
+    return (embed_crops(img, boxes) @ embed_text(instruction)).tolist()

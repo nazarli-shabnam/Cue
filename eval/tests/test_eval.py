@@ -48,3 +48,27 @@ def test_bad_bbox_rejected(tmp_path):
     except ValueError:
         return
     raise AssertionError("expected ValueError")
+
+
+def test_detect_letterbox_decode_nms():
+    import numpy as np
+    from PIL import Image
+
+    from eval.methods import detect
+
+    x, scale = detect.letterbox(Image.new("RGB", (200, 100), (255, 0, 0)), 64)
+    assert x.shape == (1, 3, 64, 64) and scale == 0.32
+    assert x[0, 0, 0, 0] == 1.0 and abs(x[0, 0, 63, 63] - 114 / 255) < 1e-6  # image top-left, gray padding below
+
+    # one confident cell on the stride-32 head: cell (1,2) with ltrb of 1 grid unit each
+    outs = []
+    for stride, n in zip(detect.STRIDES, (8, 4, 2)):
+        outs += [np.full((1, 1, n, n), -20.0, np.float32), np.ones((1, 4, n, n), np.float32)]
+    outs[4][0, 0, 1, 1] = 5.0
+    boxes, scores = detect.decode(outs, 0.5)
+    assert len(scores) == 1 and scores[0] > 0.99
+    # cell center (1.5, 1.5) -> (0.5, 0.5) .. (2.5, 2.5) grid units, times stride 32
+    assert boxes[0].tolist() == [16.0, 16.0, 80.0, 80.0]
+
+    b = np.array([[0, 0, 10, 10], [1, 1, 10, 10], [50, 50, 60, 60]], dtype=np.float32)
+    assert detect.nms(b, np.array([0.9, 0.8, 0.7])) == [0, 2]

@@ -44,18 +44,23 @@ def render(name: str, r: dict) -> str:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="eval.run")
-    ap.add_argument("--method", required=True, choices=["uia", "florence", "ocr"])
+    ap.add_argument("--method", required=True, choices=["uia", "florence", "ocr", "icons"])
     ap.add_argument("--data", required=True)
     ap.add_argument("--limit", type=int)
+    ap.add_argument("--only", default="", help="keep items whose app contains this text (e.g. icon)")
     ap.add_argument("--out")
     a = ap.parse_args(argv)
     method = importlib.import_module(f"eval.methods.{a.method}")
-    items = data.load(a.data, a.limit)
+    items = [i for i in data.load(a.data) if a.only in i.app]
+    if a.limit and len(items) > a.limit:  # evenly spaced subset
+        items = [items[int(k * len(items) / a.limit)] for k in range(a.limit)]
     if not items:
         print("no items")
         return 1
     r = evaluate(method, items)
     text = render(a.method, r)
+    if hasattr(method, "extra"):
+        text += "\n" + "\n".join(f"{k}: {v:.1%}" for k, v in method.extra().items()) + "\n"
     print(text)
     if a.out:
         p = Path(a.out)
