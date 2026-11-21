@@ -2,7 +2,7 @@
 
 Single source for notebooks/train_icon_ranker.ipynb (Colab) and for running locally:
     pip install torch transformers datasets pillow numpy
-    python notebooks/train_icon_ranker.py --harvest ranker-harvest.zip --out icon-ranker
+    python notebooks/train_icon_ranker.py --out icon-ranker   # Rico only; add --harvest ranker-harvest.zip to mix in the UIA harvest
 
 Data (see NOTICE for licences): the UIA harvest packed by `python -m eval.pack_harvest` (224 px control crops + pairs.jsonl) and
 Widget Captioning streamed from Hugging Face (CC BY 4.0, Android). ScreenSpot and the window-crop benchmark are never used.
@@ -155,7 +155,7 @@ def load_rico(split, limit, clip, device, table):
         n += 1
         if len(crops) >= 512:
             flush()
-        if n >= limit:
+        if limit and n >= limit:
             break
     flush()
 
@@ -164,9 +164,9 @@ def load_rico(split, limit, clip, device, table):
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="train_icon_ranker")
-    ap.add_argument("--harvest", required=True)
+    ap.add_argument("--harvest", default="", help="packed UIA harvest zip; omit for a Rico-only model (the reported baseline)")
     ap.add_argument("--out", default="icon-ranker")
-    ap.add_argument("--rico-train", type=int, default=20000)
+    ap.add_argument("--rico-train", type=int, default=0, help="Widget Captioning train widgets; 0 = all")
     ap.add_argument("--rico-val", type=int, default=2000)
     ap.add_argument("--epochs", type=int, default=30)
     ap.add_argument("--lr", type=float, default=1e-3)
@@ -184,9 +184,9 @@ def main(argv=None) -> int:
     torch.manual_seed(a.seed)
     clip = load_clip(device)
     t = Table()
-    load_harvest(a.harvest, clip, device, t, drop)
-    if a.rico_train:
-        load_rico("train", a.rico_train, clip, device, t)
+    if a.harvest:
+        load_harvest(a.harvest, clip, device, t, drop)
+    load_rico("train", a.rico_train or None, clip, device, t)
     if a.rico_val:
         load_rico("val", a.rico_val, clip, device, t)
     img = np.concatenate(t.img)
