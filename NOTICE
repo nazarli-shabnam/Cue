@@ -1,0 +1,17 @@
+Third-party material used by Cue's grounding models
+
+Datasets (used to train the icon ranker; the trained weights are an adapted derivative of this data)
+
+- Widget Captioning. Y. Li, G. Li, L. He, J. Zheng, H. Li, Z. Guan. "Widget Captioning: Generating Natural Language
+  Description for Mobile User Interface Elements", EMNLP 2020. https://github.com/google-research-datasets/widget-caption
+  Licence: Creative Commons Attribution 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/.
+  Used through the Hugging Face mirror rootsautomation/RICO-WidgetCaptioning. Changes: widget crops and one shortened caption
+  per widget are used as (image, text) training pairs.
+- Rico. B. Deka, Z. Huang, C. Franzen, J. Hibschman, D. Afergan, Y. Li, J. Nichols, R. Kumar. "Rico: A Mobile App Dataset for
+  Building Data-Driven Design Applications", UIST 2017. http://www.interactionmining.org/rico (the screenshots Widget Captioning
+  annotates). Licence: CC BY 4.0.
+
+Model weights (used as shipped, not retrained)
+
+- icon_detect_v3 from Microsoft OmniParser v2.0 (microsoft/OmniParser-v2.0), MIT licence, exported to ONNX.
+- CLIP ViT-B/32 (OpenAI; ONNX export by Xenova, Xenova/clip-vit-base-patch32), MIT licence.
