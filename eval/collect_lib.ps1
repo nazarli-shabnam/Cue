@@ -15,6 +15,9 @@ public static class C {
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hgt, uint flags);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out RECT r, int sz);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
+  public static int[] Outer(IntPtr h) { RECT r; GetWindowRect(h, out r); return new[] { r.L, r.T, r.R - r.L, r.B - r.T }; }
   public static int[] Frame(IntPtr h) { RECT r; DwmGetWindowAttribute(h, 9, out r, 16); return new[] { r.L, r.T, r.R - r.L, r.B - r.T }; }
 }
 '@
@@ -59,6 +62,20 @@ function Save-Frame([IntPtr]$h, [string]$path) {
   $f = [C]::Frame($h)
   $bmp = New-Object Drawing.Bitmap $f[2], $f[3]
   $g = [Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($f[0], $f[1], 0, 0, $bmp.Size); $g.Dispose()
+  New-Item -ItemType Directory -Force (Split-Path $path) | Out-Null
+  $bmp.Save($path, [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+  return $f
+}
+
+# Like Save-Frame, but renders the window itself (PrintWindow, full content) instead of copying the screen, so nothing that
+# overlaps it (a video, another window, Task View) can end up in the picture.
+function Save-FrameClean([IntPtr]$h, [string]$path) {
+  $f = [C]::Frame($h); $o = [C]::Outer($h)
+  $full = New-Object Drawing.Bitmap $o[2], $o[3]
+  $g = [Drawing.Graphics]::FromImage($full); $hdc = $g.GetHdc()
+  [void][C]::PrintWindow($h, $hdc, 2); $g.ReleaseHdc($hdc); $g.Dispose()
+  $rect = New-Object Drawing.Rectangle ($f[0] - $o[0]), ($f[1] - $o[1]), $f[2], $f[3]
+  $bmp = $full.Clone($rect, $full.PixelFormat); $full.Dispose()
   New-Item -ItemType Directory -Force (Split-Path $path) | Out-Null
   $bmp.Save($path, [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
   return $f

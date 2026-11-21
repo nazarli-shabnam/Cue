@@ -1,3 +1,4 @@
+# (Windows are rendered with PrintWindow, so overlapping windows cannot appear in a shot; still look at every one.)
 # Captures TRAINING material for the icon ranker: freshly launched, clean instances of a few apps at several window sizes,
 # each with the window's UI Automation element dump (names + boxes). Same capture as the benchmark collector (the DWM visible
 # frame, i.e. the crop Cue takes of its target window), but a different, wider state set and window sizes, so it does not
@@ -23,11 +24,13 @@ function Capture-State([string]$app, [string]$state, $win, [string[]]$labels) {
   foreach ($label in $labels) {
     $sz = $sizes[$label]
     if ($sz) { [void][C]::SetWindowPos($h, [IntPtr]::Zero, $sz[0], $sz[1], $sz[2], $sz[3], 0x0004) }
-    if (-not (Focus-Window $h)) { Write-Warning "$state ($label): could not bring the window to the front; skipped"; continue }
+    if (-not (Focus-Window $h)) { Write-Warning "$state ($label): window not in front (capture does not need it)" }
     Start-Sleep -Milliseconds 3000
     $rel = "shots/$state-$label.png"
-    $f = Save-Frame $h (Join-Path $Out $rel)
+    $f = Save-FrameClean $h (Join-Path $Out $rel)
     $els = Get-Elements $win $f
+    if ($els.Count -eq 0) { Start-Sleep -Seconds 3; $f = Save-FrameClean $h (Join-Path $Out $rel); $els = Get-Elements $win $f }  # tree not ready yet
+    if ($els.Count -eq 0) { Write-Warning "$state ($label): no UI Automation elements; skipped"; Remove-Item (Join-Path $Out $rel); continue }
     $raw.Add(([ordered]@{ image = $rel; app = $app; state = $state; size = $label; elements = $els } | ConvertTo-Json -Compress -Depth 6))
     Write-Host ("{0} {1}: {2} elements" -f $state, $label, $els.Count)
   }
@@ -65,20 +68,12 @@ Run-App 'calculator' 'calc-standard' '^Calculator$' { Start-Process calc.exe } $
   }
 }
 # File Explorer on a system folder; the navigation pane can show account/pinned items, so these shots are reviewed hard
-Run-App 'explorer' 'explorer' '^Windows$' { Start-Process explorer.exe 'C:\Windows' } $all
-# Browsers and VS Code: throwaway profile, blank page / empty folder, accessibility tree on
-$empty = Join-Path $tmp 'empty'; New-Item -ItemType Directory -Force $empty | Out-Null
+Run-App 'explorer' 'explorer' '^Windows( - File Explorer)?$' { Start-Process explorer.exe 'C:\Windows' } $all
+# Browsers: throwaway profile, blank page, accessibility tree on
 Run-App 'edge' 'edge' 'Edge$' { Start-Process msedge -ArgumentList "--user-data-dir=`"$tmp\edge`"", '--no-first-run', '--no-default-browser-check', '--force-renderer-accessibility', 'about:blank' } $all
 Run-App 'chrome' 'chrome' 'Google Chrome$' { Start-Process chrome -ArgumentList "--user-data-dir=`"$tmp\chrome`"", '--no-first-run', '--no-default-browser-check', '--force-renderer-accessibility', 'about:blank' } $all
-$code = Get-Command code -ErrorAction SilentlyContinue
-if ($code) {
-  $codeExe = Join-Path (Split-Path (Split-Path $code.Source)) 'Code.exe'
-  Run-App 'vscode' 'vscode' 'Visual Studio Code$' { Start-Process $codeExe -ArgumentList "--user-data-dir=`"$tmp\vscode`"", "--extensions-dir=`"$tmp\vscode-ext`"", '--disable-extensions', '--disable-workspace-trust', '--force-renderer-accessibility', '-n', "`"$empty`"" } $all
-}
-# Settings pages that show no account, device or app lists (the benchmark uses others); the sidebar is checked by eye
-foreach ($page in 'nightlight', 'multitasking', 'typing', 'clipboard', 'easeofaccess-keyboard', 'easeofaccess-textcursor') {
-  Run-App 'settings' "settings-$page" '^Settings$' ([scriptblock]::Create("Start-Process 'ms-settings:$page'")) @('default', 'wide')
-}
+# Not harvested on purpose: Windows Settings (the sidebar always shows the account name and email) and VS Code (its Welcome page
+# lists recent folders from outside the throwaway profile).
 
 try { if ($tmp.StartsWith($env:TEMP) -and (Split-Path $tmp -Leaf).StartsWith('cue-harvest-')) { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue } } catch {}
 $rawPath = Join-Path $Out 'raw.jsonl'
