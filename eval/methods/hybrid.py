@@ -2,20 +2,25 @@
 
 1. OCR lines (needed anyway for snapping). A line scoring >= TEXT_MIN against the instruction is returned as the target.
 2. Otherwise run the icon detector and let `rules.choose` pick (window controls, OCR snap, toolbar order).
-3. If no rule fires: with CUE_HYBRID_CLIP=1 rank the small candidates with CLIP, else fall back to a weak text match
+3. If no rule fires: with CUE_HYBRID_RANKER=1 rank the small candidates with the trained ranker, with CUE_HYBRID_CLIP=1 with
+   zero-shot CLIP, else fall back to a weak text match
    (score >= uia.MIN_SCORE) or abstain.
+With CUE_HYBRID_RANKER=1 and CUE_HYBRID_ROUTE=1, instructions that name a glyph (`route() == "icon"`) skip OCR: detector, the OCR-free
+rules (window control, toolbar) and the ranker answer when its top-1/top-2 margin is >= CUE_RANK_MARGIN; otherwise OCR runs and the
+steps above apply, so a wrong route costs time, not accuracy.
 Env: CUE_HYBRID_TEXT_MIN (default 0.8). Per-rule coverage and stage timings are reported by `extra()`.
 """
 from __future__ import annotations
 
 import os
+import re
 import time
 from collections import defaultdict
 
 from PIL import Image
 
 from ..metrics import Box, center, percentile, point_in_box
-from . import clip, detect, icons, ocr, rules
+from . import clip, detect, icons, ocr, ranker, rules
 from .uia import MIN_SCORE, score
 
 _fired: dict[str, list[bool]] = defaultdict(list)
@@ -28,22 +33,84 @@ def _best_text(lines, instruction):
     return max(scored, key=lambda s: s[0]) if scored else (0.0, None)
 
 
-def _clip_pick(img, cands, instruction) -> Box | None:
+_GLYPH_WORDS = r"\b(icon|glyph|symbol|arrow|avatar|logo|hamburger|navigation|gear)\b"
+_ICON_INTENTS = ("close", "minimize", "maximize", "back", "settings", "search")
+_TEXT_NOUNS = r"\b(menu|tab|link)\b"
+
+
+def route(instruction: str) -> str:
+    """"icon" when the control is probably a glyph with no label (so OCR cannot find it), else "text"."""
+    t = instruction.lower()
+    if re.search(_GLYPH_WORDS, t):
+        return "icon"
+    want = rules.intent(instruction)
+    if want not in _ICON_INTENTS:
+        return "text"
+    if re.search(_TEXT_NOUNS, t) and want not in ("close", "minimize", "maximize"):
+        return "text"  # "the Settings tab" is a labelled tab, not the gear
+    return "icon"
+
+
+def margin(sims: list[float]) -> float:
+    """Gap between the best and second best similarity: how sure the ranker is."""
+    if len(sims) < 2:
+        return float("inf") if sims else 0.0
+    best = sorted(sims, reverse=True)
+    return best[0] - best[1]
+
+
+def _clip_pick(img, cands, instruction, rank=clip.rank) -> tuple[Box | None, float]:
     small = [(b, s) for b, s in cands if (b[2] - b[0]) <= 0.25 and (b[3] - b[1]) <= 0.25][:16]
     if not small:
-        return None
-    sims = clip.rank(img, [b for b, _ in small], instruction)
-    return small[max(range(len(sims)), key=sims.__getitem__)][0]
+        return None, 0.0
+    sims = rank(img, [b for b, _ in small], instruction)
+    return small[max(range(len(sims)), key=sims.__getitem__)][0], margin(sims)
+
+
+def _icon_route(item, img, text_min, t0) -> tuple[Box | None, float]:
+    """Detector first, no OCR. Window-control/toolbar rules and a confident ranker answer; anything else runs OCR as before."""
+    cands = detect.detect(img)
+    t1 = time.perf_counter()
+    pick = rules.choose(item.instruction, cands, [], img.size)  # no OCR lines: only the OCR-free rules can fire
+    box, rule, conf = (pick.box, pick.rule, float("inf")) if pick else (None, "none", 0.0)
+    if box is None:
+        box, conf = _clip_pick(img, cands, item.instruction, ranker.rank)
+        rule = "ranker"
+    if box is not None and conf >= float(os.environ.get("CUE_RANK_MARGIN", "0.02")):
+        _det_ms.append((t1 - t0) * 1000)
+        _fired[f"icon-route {rule}"].append(point_in_box(center(box), item.bbox))
+        return box, (time.perf_counter() - t0) * 1000
+    lines = ocr.read(img)  # fallback: same decisions as the unrouted path
+    s, tbox = _best_text(lines, item.instruction)
+    pick = None if (tbox is not None and s >= text_min) else rules.choose(item.instruction, cands, lines, img.size)
+    if tbox is not None and s >= text_min:
+        box, rule = tbox, "text"
+    elif pick:
+        box, rule = pick.box, pick.rule
+    elif box is None and tbox is not None and s >= MIN_SCORE:
+        box, rule = tbox, "weak_text"
+    elif box is not None:
+        rule = "ranker"
+    else:
+        rule = "none"
+    _det_ms.append((t1 - t0) * 1000)
+    _fired[f"icon-route fallback {rule}"].append(box is not None and point_in_box(center(box), item.bbox))
+    return box, (time.perf_counter() - t0) * 1000
 
 
 def predict(item) -> tuple[Box | None, float]:
     ocr._get(), detect._get()
-    use_clip = os.environ.get("CUE_HYBRID_CLIP") == "1"
-    if use_clip:
+    use_ranker = os.environ.get("CUE_HYBRID_RANKER") == "1"  # trained ranker (models/icon-ranker) instead of zero-shot CLIP
+    use_clip = use_ranker or os.environ.get("CUE_HYBRID_CLIP") == "1"
+    if use_ranker:
+        ranker._load()
+    elif use_clip:
         clip._load()
     text_min = float(os.environ.get("CUE_HYBRID_TEXT_MIN", "0.8"))
     img = Image.open(item.image)
     t0 = time.perf_counter()
+    if use_ranker and os.environ.get("CUE_HYBRID_ROUTE") == "1" and route(item.instruction) == "icon":
+        return _icon_route(item, img, text_min, t0)
     lines = ocr.read(img)
     t1 = time.perf_counter()
     s, tbox = _best_text(lines, item.instruction)
@@ -56,7 +123,8 @@ def predict(item) -> tuple[Box | None, float]:
     pick = rules.choose(item.instruction, cands, lines, img.size)
     box, rule = (pick.box, pick.rule) if pick else (None, "none")
     if box is None and use_clip:
-        box, rule = _clip_pick(img, cands, item.instruction), "clip"
+        box, _ = _clip_pick(img, cands, item.instruction, ranker.rank if use_ranker else clip.rank)
+        rule = "ranker" if use_ranker else "clip"
     if box is None and tbox is not None and s >= MIN_SCORE:
         box, rule = tbox, "weak_text"
     _ocr_ms.append((t1 - t0) * 1000)

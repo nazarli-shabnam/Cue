@@ -41,16 +41,24 @@ def phrase(instruction: str) -> str:
     return re.sub(r"\s+", " ", _FILLER.sub(" ", instruction)).strip() or instruction.strip()
 
 
-def prep_crop(img: Image.Image, box: tuple[float, float, float, float], margin: float = 0.1) -> np.ndarray:
-    """Normalized box -> (3,224,224): the box plus a little context, squared up with edge padding, CLIP-normalized."""
+def crop_square(img: Image.Image, box: tuple[float, float, float, float], margin: float = 0.1) -> Image.Image:
+    """Normalized box -> 224x224 RGB: the box plus a little context, squared up (out-of-image area is black)."""
     w, h = img.size
     x1, y1, x2, y2 = box[0] * w, box[1] * h, box[2] * w, box[3] * h
     side = max(x2 - x1, y2 - y1) * (1 + 2 * margin)
     side = max(side, 8.0)
     cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
     crop = img.convert("RGB").crop((round(cx - side / 2), round(cy - side / 2), round(cx + side / 2), round(cy + side / 2)))
-    crop = crop.resize((224, 224), Image.BICUBIC)  # out-of-image area is black: fine for CLIP at this scale
+    return crop.resize((224, 224), Image.BICUBIC)
+
+
+def normalize_crop(crop: Image.Image) -> np.ndarray:
     return ((np.asarray(crop, dtype=np.float32) / 255.0 - MEAN) / STD).transpose(2, 0, 1)
+
+
+def prep_crop(img: Image.Image, box: tuple[float, float, float, float], margin: float = 0.1) -> np.ndarray:
+    """Normalized box -> (3,224,224) CLIP input."""
+    return normalize_crop(crop_square(img, box, margin))
 
 
 def embed_text(instruction: str) -> np.ndarray:
