@@ -19,6 +19,7 @@ import argparse
 import json
 import random
 import re
+import sys
 import zipfile
 import zlib
 from collections import defaultdict
@@ -133,23 +134,32 @@ def load_harvest(path, clip, device, table, drop_apps):
 
 
 def load_rico(split, limit, clip, device, table):
-    from datasets import load_dataset
+    import io
+
+    from datasets import Image as HFImage, load_dataset
 
     ds = load_dataset("rootsautomation/RICO-WidgetCaptioning", split=split, streaming=True)
+    ds = ds.cast_column("image", HFImage(decode=False))  # decode a screenshot once per screen, not once per widget
     crops, names, groups = [], [], []
+    last_id, last_img = None, None
 
     def flush():
         if crops:
             table.add(embed_crops(clip, crops, device), list(names), list(groups), ["rico"] * len(crops), "rico")
             crops.clear(), names.clear(), groups.clear()
 
-    n = 0
+    n = seen = 0
     for row in ds:
+        seen += 1
+        if seen % 5000 == 0:
+            print(f"  {split}: {seen} rows read, {n} widgets kept", flush=True)
         name = name_for(row["captions"])
         x1, y1, x2, y2 = row["bbox"]
         if not name or x2 <= x1 or y2 <= y1 or (x2 - x1) * (y2 - y1) > MAX_AREA or min(x2 - x1, y2 - y1) < MIN_SIDE:
             continue
-        crops.append(crop_square(row["image"], (x1, y1, x2, y2)))
+        if row["screenId"] != last_id:
+            last_id, last_img = row["screenId"], Image.open(io.BytesIO(row["image"]["bytes"])).convert("RGB")
+        crops.append(crop_square(last_img, (x1, y1, x2, y2)))
         names.append(name)
         groups.append(f"rico:{split}:{row['screenId']}")
         n += 1
@@ -283,5 +293,5 @@ def main(argv=None) -> int:
     return 0
 
 
-if __name__ == "__main__":
+if __name__ == "__main__" and "ipykernel" not in sys.modules:  # a notebook cell calls main() itself
     raise SystemExit(main())
