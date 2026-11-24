@@ -25,6 +25,14 @@ def test_notebook_embeds_the_script():
     assert any(script in "".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code")
 
 
+def test_look_alike_negatives_are_capped():
+    s = _script()
+    rng = np.random.default_rng(0)
+    a, b = rng.normal(size=(2, 512)).astype(np.float32)
+    emb = np.stack([a / np.linalg.norm(a)] * 5 + [b / np.linalg.norm(b)] * 2)
+    assert s.cap_duplicates(emb, keep=3).tolist() == [True] * 3 + [False] * 2 + [True] * 2
+
+
 def test_script_helpers_match_the_eval_modules():
     s = _script()
     assert s.TEMPLATES == clip.TEMPLATES and s._FILLER.pattern == clip._FILLER.pattern
