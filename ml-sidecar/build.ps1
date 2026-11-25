@@ -18,7 +18,7 @@ try {
                'clip-vit-b32\onnx\vision_model_int8.onnx', 'icon-ranker\ranker.npz')
   foreach ($w in $weights) {
     $from = Join-Path $models $w
-    if (-not (Test-Path $from)) { throw "missing model file models\$w: run  python -m eval.fetch_models  from the repo root first" }
+    if (-not (Test-Path $from)) { throw "missing model file models\${w}: run  python -m eval.fetch_models  from the repo root first" }
     $to = Join-Path $stage $w
     New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
     Copy-Item $from $to
