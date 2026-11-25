@@ -9,6 +9,8 @@ try {
   & .\.venv\Scripts\python.exe -m PyInstaller --noconfirm --onedir --console --name cue-sidecar --contents-directory _lib --collect-all moonshine_voice --collect-all pyaudiowpatch --collect-all rapidocr_onnxruntime --collect-data certifi --paths .. --hidden-import eval.methods.hybrid entry.py
   if ($LASTEXITCODE) { throw 'PyInstaller failed' }
   $dir = Join-Path $PSScriptRoot 'dist\cue-sidecar'
+  # OpenCV (pulled in by rapidocr) ships an FFmpeg video library under the LGPL. Cue never reads video, so leave it out.
+  Get-ChildItem $dir -Recurse -Filter 'opencv_videoio_ffmpeg*.dll' | Remove-Item -Force
   $models = Join-Path $PSScriptRoot '..\models'
   $stage = Join-Path $dir 'models'
   Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
@@ -16,7 +18,7 @@ try {
                'clip-vit-b32\onnx\vision_model_int8.onnx', 'icon-ranker\ranker.npz')
   foreach ($w in $weights) {
     $from = Join-Path $models $w
-    if (-not (Test-Path $from)) { throw "missing model file models\$w (fetch/export it first, see CLAUDE.md)" }
+    if (-not (Test-Path $from)) { throw "missing model file models\$w: run  python -m eval.fetch_models  from the repo root first" }
     $to = Join-Path $stage $w
     New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
     Copy-Item $from $to
