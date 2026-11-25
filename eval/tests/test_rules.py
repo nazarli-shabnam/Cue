@@ -30,6 +30,15 @@ def test_window_controls_are_ordered_right_to_left():
     assert rules.choose("close", c, [], SIZE).rule == "window_control"
 
 
+def test_two_caption_buttons_cannot_tell_minimize_from_maximize():
+    # a real Notepad window: the detector missed [minimize], leaving [maximize][close]; guessing returned maximize for "minimize"
+    mx, cl = sq(940, 15), sq(980, 15)
+    c = cands(mx, cl)
+    assert rules.choose("close", c, [], SIZE).box == cl
+    assert rules.choose("minimize", c, [], SIZE) is None
+    assert rules.choose("maximize", c, [], SIZE) is None
+
+
 def test_window_control_needs_a_cluster_and_abstains_otherwise():
     assert rules.choose("close", cands(sq(980, 15), sq(300, 300)), [], SIZE) is None
 
