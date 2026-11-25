@@ -4,7 +4,8 @@ import time
 from typing import Any
 
 from . import answer_format
-from .client import LLMError, stream_chat
+from . import planner
+from .client import LLMError, complete, stream_chat
 from .prompt import build_messages
 
 EMIT_EVERY_S = 0.05
@@ -62,4 +63,30 @@ async def llm_test(session, payload: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True}
 
 
-HANDLERS = {"answer": answer, "llm_test": llm_test}
+async def plan(session, payload: dict[str, Any]) -> dict[str, Any]:
+    """`plan` request: question + foreground exe + visible control labels -> a Tutorial v1 dict, or {ok: False, error}. One repair retry.
+    Only the cleaned exe name, labels and roles reach the model; anything else in the payload (titles, values) is ignored."""
+    question = str(payload.get("question", "")).strip()[:500]
+    base_url, model = str(payload.get("base_url", "")), str(payload.get("model", ""))
+    exe = planner.clean_exe(payload.get("exe"))
+    if not (question and exe and model and base_url.startswith(("http://", "https://"))):
+        return {"ok": False, "error": "Invalid plan request"}
+    done = [planner._one_line(d, planner.MAX_TEXT) for d in (payload.get("done") or [])[: planner.MAX_DONE] if str(d).strip()]
+    messages = planner.build_messages(question, exe, planner.clean_controls(payload.get("controls")), done)
+    key = payload.get("key") or None
+    for attempt in range(2):
+        try:
+            text = await complete(base_url, key, model, messages, json_mode=True, timeout_s=90, max_tokens=1500, temperature=0.2)
+            return {"ok": True, "tutorial": planner.parse_plan(text, exe)}
+        except planner.CannotHelp:
+            return {"ok": False, "error": "Cue can't turn that into steps in this app"}
+        except planner.PlanError as e:
+            if attempt == 1:
+                return {"ok": False, "error": "The model's plan could not be used"}
+            messages = planner.repair_messages(messages, text, str(e))
+        except LLMError as e:
+            return {"ok": False, "error": str(e)}
+    return {"ok": False, "error": "The model's plan could not be used"}
+
+
+HANDLERS = {"answer": answer, "llm_test": llm_test, "plan": plan}
