@@ -77,7 +77,15 @@ fn ground_probe(handle: &AppHandle) {
         let Some(h) = win32::target::find_window(&tutor::WindowMatch { exe: Some(exe), title: None }) else {
             return eprintln!("[cue] ground probe: no window");
         };
-        let uia = win32::uia::elements(h).ok().and_then(|e| uia_match::rank(&query, &e).first().map(|(e, _)| e.rect));
+        // a freshly opened app may not expose its elements yet: retry for a few seconds
+        let mut uia = None;
+        for _ in 0..6 {
+            uia = win32::uia::elements(h).ok().and_then(|e| uia_match::rank(&query, &e).first().map(|(e, _)| e.rect));
+            if uia.is_some() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
         let fmt = |r: Option<tutor::Rect>| r.map_or("none".into(), |r| format!("[{},{},{},{}]", r.x, r.y, r.w, r.h));
         // the sidecar loads its models on the first call, so time a second one as well
         for pass in ["cold", "warm"] {
