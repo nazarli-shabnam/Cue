@@ -67,22 +67,32 @@ def _clip_pick(img, cands, instruction, rank=clip.rank) -> tuple[Box | None, flo
     return small[max(range(len(sims)), key=sims.__getitem__)][0], margin(sims)
 
 
-def _icon_route(item, img, text_min, t0) -> tuple[Box | None, float]:
+def _hit(rule, box, truth, ocr_ms=None, det_ms=None):
+    """Eval bookkeeping: only when the ground truth is known (a live call passes none, so nothing accumulates)."""
+    if truth is None:
+        return
+    _fired[rule].append(box is not None and point_in_box(center(box), truth))
+    if ocr_ms is not None:
+        _ocr_ms.append(ocr_ms)
+    if det_ms is not None:
+        _det_ms.append(det_ms)
+
+
+def _icon_route(img, instruction, truth, text_min, t0) -> tuple[Box | None, float, str]:
     """Detector first, no OCR. Window-control/toolbar rules and a confident ranker answer; anything else runs OCR as before."""
     cands = detect.detect(img)
     t1 = time.perf_counter()
-    pick = rules.choose(item.instruction, cands, [], img.size)  # no OCR lines: only the OCR-free rules can fire
+    pick = rules.choose(instruction, cands, [], img.size)  # no OCR lines: only the OCR-free rules can fire
     box, rule, conf = (pick.box, pick.rule, float("inf")) if pick else (None, "none", 0.0)
     if box is None:
-        box, conf = _clip_pick(img, cands, item.instruction, ranker.rank)
+        box, conf = _clip_pick(img, cands, instruction, ranker.rank)
         rule = "ranker"
     if box is not None and conf >= float(os.environ.get("CUE_RANK_MARGIN", "0.02")):
-        _det_ms.append((t1 - t0) * 1000)
-        _fired[f"icon-route {rule}"].append(point_in_box(center(box), item.bbox))
-        return box, (time.perf_counter() - t0) * 1000
+        _hit(f"icon-route {rule}", box, truth, det_ms=(t1 - t0) * 1000)
+        return box, (time.perf_counter() - t0) * 1000, rule
     lines = ocr.read(img)  # fallback: same decisions as the unrouted path
-    s, tbox = _best_text(lines, item.instruction)
-    pick = None if (tbox is not None and s >= text_min) else rules.choose(item.instruction, cands, lines, img.size)
+    s, tbox = _best_text(lines, instruction)
+    pick = None if (tbox is not None and s >= text_min) else rules.choose(instruction, cands, lines, img.size)
     if tbox is not None and s >= text_min:
         box, rule = tbox, "text"
     elif pick:
@@ -93,44 +103,48 @@ def _icon_route(item, img, text_min, t0) -> tuple[Box | None, float]:
         rule = "ranker"
     else:
         rule = "none"
-    _det_ms.append((t1 - t0) * 1000)
-    _fired[f"icon-route fallback {rule}"].append(box is not None and point_in_box(center(box), item.bbox))
-    return box, (time.perf_counter() - t0) * 1000
+    _hit(f"icon-route fallback {rule}", box, truth, det_ms=(t1 - t0) * 1000)
+    return box, (time.perf_counter() - t0) * 1000, rule
 
 
-def predict(item) -> tuple[Box | None, float]:
+def ground(img: Image.Image, instruction: str, truth: Box | None = None, *, ranker_on: bool | None = None,
+           route_on: bool | None = None, clip_on: bool | None = None) -> tuple[Box | None, float, str]:
+    """Locate the control named by `instruction` in an in-memory screenshot: (normalized box or None, ms, rule that fired).
+    Flags default to the CUE_HYBRID_* env switches (eval); a live caller passes them explicitly. `truth` only feeds eval stats."""
+    use_ranker = ranker_on if ranker_on is not None else os.environ.get("CUE_HYBRID_RANKER") == "1"
+    use_route = route_on if route_on is not None else os.environ.get("CUE_HYBRID_ROUTE") == "1"
+    use_clip = use_ranker or (clip_on if clip_on is not None else os.environ.get("CUE_HYBRID_CLIP") == "1")
     ocr._get(), detect._get()
-    use_ranker = os.environ.get("CUE_HYBRID_RANKER") == "1"  # trained ranker (models/icon-ranker) instead of zero-shot CLIP
-    use_clip = use_ranker or os.environ.get("CUE_HYBRID_CLIP") == "1"
     if use_ranker:
         ranker._load()
     elif use_clip:
         clip._load()
     text_min = float(os.environ.get("CUE_HYBRID_TEXT_MIN", "0.8"))
-    img = Image.open(item.image)
     t0 = time.perf_counter()
-    if use_ranker and os.environ.get("CUE_HYBRID_ROUTE") == "1" and route(item.instruction) == "icon":
-        return _icon_route(item, img, text_min, t0)
+    if use_ranker and use_route and route(instruction) == "icon":
+        return _icon_route(img, instruction, truth, text_min, t0)
     lines = ocr.read(img)
     t1 = time.perf_counter()
-    s, tbox = _best_text(lines, item.instruction)
+    s, tbox = _best_text(lines, instruction)
     if tbox is not None and s >= text_min:
-        _ocr_ms.append((t1 - t0) * 1000)
-        _fired["text"].append(point_in_box(center(tbox), item.bbox))
-        return tbox, (time.perf_counter() - t0) * 1000
+        _hit("text", tbox, truth, ocr_ms=(t1 - t0) * 1000)
+        return tbox, (time.perf_counter() - t0) * 1000, "text"
     cands = detect.detect(img)
     t2 = time.perf_counter()
-    pick = rules.choose(item.instruction, cands, lines, img.size)
+    pick = rules.choose(instruction, cands, lines, img.size)
     box, rule = (pick.box, pick.rule) if pick else (None, "none")
     if box is None and use_clip:
-        box, _ = _clip_pick(img, cands, item.instruction, ranker.rank if use_ranker else clip.rank)
+        box, _ = _clip_pick(img, cands, instruction, ranker.rank if use_ranker else clip.rank)
         rule = "ranker" if use_ranker else "clip"
     if box is None and tbox is not None and s >= MIN_SCORE:
         box, rule = tbox, "weak_text"
-    _ocr_ms.append((t1 - t0) * 1000)
-    _det_ms.append((t2 - t1) * 1000)
-    _fired[rule].append(box is not None and point_in_box(center(box), item.bbox))
-    return box, (time.perf_counter() - t0) * 1000
+    _hit(rule, box, truth, ocr_ms=(t1 - t0) * 1000, det_ms=(t2 - t1) * 1000)
+    return box, (time.perf_counter() - t0) * 1000, rule
+
+
+def predict(item) -> tuple[Box | None, float]:
+    box, ms, _ = ground(Image.open(item.image), item.instruction, item.bbox)
+    return box, ms
 
 
 def extra() -> dict:

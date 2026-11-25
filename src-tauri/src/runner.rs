@@ -3,7 +3,7 @@
 use crate::ctl::{self, AppState};
 use crate::hotkeys::Keymap;
 use crate::hud::{Mode, TutorView};
-use crate::tutor::{parse_chord, resolve_rect, ClickTracker, Edge, Expect, Rect, Session, Step, Target, WindowMatch};
+use crate::tutor::{parse_chord, resolve_rect, ClickTracker, Edge, Expect, Lookup, Rect, Session, Step, Target, WindowMatch};
 use crate::tutorials;
 use crate::win32::hooks::{self, Hooks, InputEvent};
 use crate::win32::target;
@@ -14,6 +14,8 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 
 const NOT_QUITE: &str = "Not quite, click inside the ring";
+const LOOKING: &str = "Looking for the control...";
+const NOT_FOUND: &str = "Couldn't find it on screen. Click to try again";
 
 pub struct Active {
     session: Session,
@@ -27,6 +29,8 @@ pub struct Active {
     hwnd: Option<(WindowMatch, isize)>,
     /// Feedback line for the pill (cleared at each step start).
     status: Option<String>,
+    /// Run-time lookup of the current step's `find` target.
+    lookup: Lookup,
 }
 
 /// Physical-pixel ring + step number, as the canvas draws it.
@@ -48,24 +52,71 @@ static MARKER: Mutex<Option<Marker>> = Mutex::new(None);
 
 enum Resolved {
     Ready(Rect, Option<isize>),
+    /// No ring; the string is the pill's status line.
     Waiting(String),
 }
 
-fn resolve(t: &Target, cache: &mut Option<(WindowMatch, isize)>) -> Resolved {
-    let Some(m) = &t.window else {
-        let r = t.rect;
-        return Resolved::Ready(Rect::new(r[0] as i32, r[1] as i32, r[2] as i32, r[3] as i32), None);
-    };
+/// The step's target window (frontmost match, remembered while it stays usable): handle, visible frame and DPI.
+fn window_for(m: &WindowMatch, cache: &mut Option<(WindowMatch, isize)>) -> Option<(isize, (Rect, u32))> {
     let cached = cache
         .as_ref()
         .filter(|(cm, h)| cm == m && target::is_usable(*h))
         .and_then(|(_, h)| target::frame(*h).map(|f| (*h, f)));
     let found = cached.or_else(|| target::find_window(m).and_then(|h| target::frame(h).map(|f| (h, f))));
     *cache = found.map(|(h, _)| (m.clone(), h));
-    match found {
-        Some((h, (frame, dpi))) => Resolved::Ready(resolve_rect(frame, dpi, t.anchor, t.rect), Some(h)),
-        None => Resolved::Waiting(m.exe.clone().or_else(|| m.title.clone()).unwrap_or_default()),
+    found
+}
+
+fn resolve(t: &Target, cache: &mut Option<(WindowMatch, isize)>, lookup: &Lookup) -> Resolved {
+    let rect = t.rect.unwrap_or_default();
+    let Some(m) = &t.window else {
+        return Resolved::Ready(Rect::new(rect[0] as i32, rect[1] as i32, rect[2] as i32, rect[3] as i32), None);
+    };
+    let Some((h, (frame, dpi))) = window_for(m, cache) else {
+        return Resolved::Waiting(format!("Waiting for {}", m.exe.clone().or_else(|| m.title.clone()).unwrap_or_default()));
+    };
+    if t.find.is_none() {
+        return Resolved::Ready(resolve_rect(frame, dpi, t.anchor, rect), Some(h));
     }
+    match lookup.rect(frame) {
+        Some(r) => Resolved::Ready(r, Some(h)),
+        None if lookup.is_failed() => Resolved::Waiting(NOT_FOUND.into()),
+        None => Resolved::Waiting(LOOKING.into()), // pending, or the window was resized and ensure_ground looks again
+    }
+}
+
+/// Start looking for the current step's `find` target once its window exists (and again after the window was resized or the
+/// user asked to retry). The lookup takes seconds, so it runs off the tutor lock and its answer is dropped if the step changed.
+fn ensure_ground(app: &AppHandle, a: &mut Active) {
+    let (m, query) = match a.session.current().and_then(|s| s.target.as_ref()) {
+        Some(Target { window: Some(m), find: Some(q), .. }) => (m.clone(), q.clone()),
+        _ => return,
+    };
+    let Some((h, (frame, _))) = window_for(&m, &mut a.hwnd) else { return };
+    let Some(epoch) = a.lookup.start(frame) else { return };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let sidecar = app.state::<crate::sidecar::Handle>().inner().clone();
+        let found = crate::ground::find(&sidecar, h, &query).await;
+        let st = app.state::<AppState>();
+        let mut g = st.tutor.lock().unwrap();
+        let Some(a) = g.as_mut() else { return };
+        let rect = found.as_ref().ok().and_then(|h| h.as_ref()).map(|h| h.rect);
+        if !a.lookup.finish(epoch, rect, frame) {
+            return; // the step changed while we were looking
+        }
+        #[cfg(debug_assertions)]
+        match &found {
+            Ok(Some(hit)) => {
+                let r = hit.rect;
+                eprintln!("[cue] found '{query}' via {} in {} ms rect=[{},{},{},{}]", hit.stage, hit.ms, r.x, r.y, r.w, r.h)
+            }
+            Ok(None) => eprintln!("[cue] could not find '{query}'"),
+            Err(e) => eprintln!("[cue] find '{query}' failed: {e}"),
+        }
+        a.last = None;
+        show(&app, a);
+    });
 }
 
 fn set_marker(app: &AppHandle, m: Option<Marker>) {
@@ -99,10 +150,11 @@ pub fn resend_marker(app: &AppHandle) {
 
 /// Resolve the current step's target, update the ring and the pill. The status line is replaced by "Waiting for ..." while the target is missing.
 fn show(app: &AppHandle, a: &mut Active) {
+    ensure_ground(app, a);
     let Some(step) = a.session.current() else { return };
     let (instruction, step_no, total) = (step.instruction.clone(), a.session.index() + 1, a.session.total());
     let mut status = a.status.clone();
-    match step.target.as_ref().map(|t| resolve(t, &mut a.hwnd)) {
+    match step.target.as_ref().map(|t| resolve(t, &mut a.hwnd, &a.lookup)) {
         Some(Resolved::Ready(r, _)) => {
             #[cfg(debug_assertions)]
             if a.waiting {
@@ -114,15 +166,15 @@ fn show(app: &AppHandle, a: &mut Active) {
                 set_marker(app, Some(Marker { x: r.x, y: r.y, w: r.w, h: r.h, step: step_no }));
             }
         }
-        Some(Resolved::Waiting(name)) => {
+        Some(Resolved::Waiting(line)) => {
             #[cfg(debug_assertions)]
             if !a.waiting {
-                eprintln!("[cue] waiting for {name}");
+                eprintln!("[cue] {line}");
             }
             a.waiting = true;
             a.last = None;
             set_marker(app, None);
-            status = Some(format!("Waiting for {name}"));
+            status = Some(line);
         }
         None => {
             a.waiting = false;
@@ -152,14 +204,15 @@ fn begin_step(app: &AppHandle, a: &mut Active) {
     a.hooks.expect_chord(chord);
     a.last = None;
     a.status = None;
+    a.lookup.reset();
     show(app, a);
     #[cfg(debug_assertions)]
     eprintln!("[cue] step {}/{}", a.session.index() + 1, a.session.total()); // after the ring: logging costs ms
 }
 
-fn click_inside(step: &Step, cache: &mut Option<(WindowMatch, isize)>, x: i32, y: i32) -> bool {
+fn click_inside(step: &Step, cache: &mut Option<(WindowMatch, isize)>, lookup: &Lookup, x: i32, y: i32) -> bool {
     let Some(t) = &step.target else { return false };
-    match resolve(t, cache) {
+    match resolve(t, cache, lookup) {
         Resolved::Ready(r, win) => {
             r.contains(x, y) && win.is_none_or(|w| target::root_window_at(x, y) == Some(w))
         }
@@ -190,7 +243,7 @@ fn on_event(app: &AppHandle, a: &mut Active, ev: InputEvent) -> bool {
         InputEvent::Mouse { edge, button, x, y, qpc } => {
             let Some(step) = a.session.current().cloned() else { return false };
             let Expect::Click { button: want } = step.expect else { return false };
-            let inside = click_inside(&step, &mut a.hwnd, x, y);
+            let inside = click_inside(&step, &mut a.hwnd, &a.lookup, x, y);
             let ok = a.tracker.on_event(edge, button, want, inside);
             if ok {
                 note_verified(qpc);
@@ -198,6 +251,7 @@ fn on_event(app: &AppHandle, a: &mut Active, ev: InputEvent) -> bool {
             }
             if edge == Edge::Up && button == want {
                 a.last = None; // re-resolve: the window may have moved
+                a.lookup.retry(); // a click after "couldn't find it" asks for another look
                 a.status = Some(NOT_QUITE.into());
                 show(app, a);
             }
@@ -286,7 +340,7 @@ fn start_loaded(app: &AppHandle, loaded: Result<crate::tutor::Tutorial, String>)
     let st = app.state::<AppState>();
     {
         let mut g = st.tutor.lock().unwrap();
-        let mut a = Active { session: Session::new(tutorial), hooks, tracker: ClickTracker::default(), waiting: false, last: None, hwnd: None, status: None };
+        let mut a = Active { session: Session::new(tutorial), hooks, tracker: ClickTracker::default(), waiting: false, last: None, hwnd: None, status: None, lookup: Lookup::default() };
         ctl::mutate(app, |s| {
             let changed = s.mode != Mode::Tutor;
             s.mode = Mode::Tutor;

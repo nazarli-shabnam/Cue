@@ -124,7 +124,9 @@ def _window_control(which: str, boxes: list[Box], size) -> Box | None:
     band = [c for c in clusters if _c(c[0])[1] - top <= 0.05]  # caption buttons share the topmost band of a window
     c = max(band, key=lambda c: c[-1][2])  # and sit at its right edge
     n = len(c)
-    idx = {"close": n - 1, "maximize": n - 2, "minimize": n - 3 if n >= 3 else n - 2}[which]
+    if n < 3 and which != "close":
+        return None  # [min][close], [max][close] (a button was missed) and [min][max] look alike: abstain rather than guess
+    idx = {"close": n - 1, "maximize": n - 2, "minimize": n - 3}[which]
     return c[idx] if 0 <= idx < n else None
 
 

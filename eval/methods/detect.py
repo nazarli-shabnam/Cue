@@ -14,8 +14,9 @@ import numpy as np
 from PIL import Image
 
 from ..metrics import Box
+from ..paths import MODELS
 
-MODEL = Path(__file__).resolve().parents[2] / "models" / "icon-detect-v3" / "icon_detect_v3.onnx"
+MODEL = MODELS / "icon-detect-v3" / "icon_detect_v3.onnx"
 STRIDES = (8, 16, 32)
 PAD = 114
 CONF = 0.05

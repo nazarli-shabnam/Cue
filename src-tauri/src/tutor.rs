@@ -58,6 +58,85 @@ pub fn resolve_rect(window: Rect, dpi: u32, anchor: Anchor, rect: [f64; 4]) -> R
     )
 }
 
+/// A rect found while the window sat at `was` follows the window to `now`; None when the window was resized (find it again).
+pub fn follow(rect: Rect, was: Rect, now: Rect) -> Option<Rect> {
+    (was.w == now.w && was.h == now.h).then(|| Rect::new(rect.x + now.x - was.x, rect.y + now.y - was.y, rect.w, rect.h))
+}
+
+/// Where a step's run-time lookup (`Target.find`) stands. Pure state, so the retry and stale-answer rules are unit-tested;
+/// the runner owns the async work and calls these in order.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Ground {
+    Idle,
+    Pending,
+    /// Found while the window's frame was `frame`; `follow` carries it along when the window moves.
+    Done { rect: Rect, frame: Rect },
+    Failed,
+}
+
+#[derive(Debug)]
+pub struct Lookup {
+    state: Ground,
+    /// Bumped at each step start: an answer that was launched for an older step no longer matches.
+    epoch: u64,
+}
+
+impl Default for Lookup {
+    fn default() -> Self {
+        Self { state: Ground::Idle, epoch: 0 }
+    }
+}
+
+impl Lookup {
+    /// A new step began (or the user moved between steps): forget the result and make in-flight answers stale.
+    pub fn reset(&mut self) {
+        self.state = Ground::Idle;
+        self.epoch += 1;
+    }
+
+    /// Call whenever the target window is present. Returns the epoch to launch a lookup with, at most once per attempt;
+    /// a found rect is dropped when the window was resized, so it is looked up again.
+    pub fn start(&mut self, frame: Rect) -> Option<u64> {
+        if matches!(self.state, Ground::Done { rect, frame: was } if follow(rect, was, frame).is_none()) {
+            self.state = Ground::Idle;
+        }
+        if self.state != Ground::Idle {
+            return None;
+        }
+        self.state = Ground::Pending;
+        Some(self.epoch)
+    }
+
+    /// Store the answer of the lookup launched with `epoch`. False (and nothing changes) when the step moved on in the
+    /// meantime or no lookup is pending, so a late or duplicate answer can never overwrite newer state.
+    pub fn finish(&mut self, epoch: u64, found: Option<Rect>, frame: Rect) -> bool {
+        if epoch != self.epoch || self.state != Ground::Pending {
+            return false;
+        }
+        self.state = found.map_or(Ground::Failed, |rect| Ground::Done { rect, frame });
+        true
+    }
+
+    /// The user clicked after "couldn't find it": allow another attempt.
+    pub fn retry(&mut self) {
+        if self.state == Ground::Failed {
+            self.state = Ground::Idle;
+        }
+    }
+
+    pub fn is_failed(&self) -> bool {
+        self.state == Ground::Failed
+    }
+
+    /// The found rect, moved along with the window now at `frame`.
+    pub fn rect(&self, frame: Rect) -> Option<Rect> {
+        match self.state {
+            Ground::Done { rect, frame: was } => follow(rect, was, frame),
+            _ => None,
+        }
+    }
+}
+
 // ---- tutorial model ------------------------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -75,8 +154,12 @@ pub struct Target {
     pub window: Option<WindowMatch>,
     #[serde(default)]
     pub anchor: Anchor,
-    /// `[x, y, w, h]`
-    pub rect: [f64; 4],
+    /// `[x, y, w, h]`. Exactly one of `rect` and `find` is set.
+    #[serde(default)]
+    pub rect: Option<[f64; 4]>,
+    /// Name of the control to locate at run time (UI Automation first, then the grounding sidecar). Needs `window`.
+    #[serde(default)]
+    pub find: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -145,8 +228,19 @@ impl Tutorial {
                 return Err(format!("step {n}: hint is longer than {MAX_TEXT} characters"));
             }
             if let Some(t) = &s.target {
-                if t.rect.iter().any(|v| !v.is_finite()) || t.rect[2] <= 0.0 || t.rect[3] <= 0.0 {
-                    return Err(format!("step {n}: target rect needs finite numbers and positive width/height"));
+                match (&t.rect, &t.find) {
+                    (Some(r), None) if r.iter().any(|v| !v.is_finite()) || r[2] <= 0.0 || r[3] <= 0.0 => {
+                        return Err(format!("step {n}: target rect needs finite numbers and positive width/height"));
+                    }
+                    (Some(_), None) => {}
+                    (None, Some(f)) if f.trim().is_empty() || f.len() > MAX_TEXT => {
+                        return Err(format!("step {n}: find must be 1-{MAX_TEXT} characters"));
+                    }
+                    (None, Some(_)) if t.window.is_none() => {
+                        return Err(format!("step {n}: a find target needs a window"));
+                    }
+                    (None, Some(_)) => {}
+                    _ => return Err(format!("step {n}: a target needs either a rect or a find, not both or neither")),
                 }
                 if let Some(w) = &t.window {
                     if w.exe.is_none() && w.title.is_none() {
@@ -405,6 +499,97 @@ mod tests {
         let r = Rect::new(10, 10, 20, 20);
         assert!(r.contains(10, 10) && r.contains(29, 29));
         assert!(!r.contains(30, 20) && !r.contains(20, 30) && !r.contains(9, 15));
+    }
+
+    #[test]
+    fn follow_moves_with_the_window_and_gives_up_on_resize() {
+        let found = Rect::new(120, 80, 40, 20);
+        assert_eq!(follow(found, Rect::new(100, 50, 800, 600), Rect::new(300, 90, 800, 600)), Some(Rect::new(320, 120, 40, 20)));
+        assert_eq!(follow(found, Rect::new(100, 50, 800, 600), Rect::new(100, 50, 900, 600)), None);
+    }
+
+    #[test]
+    fn find_targets_parse_and_validate() {
+        let ok = r#"{"version":1,"title":"x","steps":[{"instruction":"a","target":{"window":{"exe":"notepad.exe"},"find":"File menu"},"expect":{"kind":"click"}}]}"#;
+        let t = Tutorial::parse(ok).unwrap();
+        assert_eq!(t.steps[0].target.as_ref().unwrap().find.as_deref(), Some("File menu"));
+        let bad = |target: &str| {
+            Tutorial::parse(&format!(r#"{{"version":1,"title":"x","steps":[{{"instruction":"a","target":{target},"expect":{{"kind":"click"}}}}]}}"#)).unwrap_err()
+        };
+        assert!(bad(r#"{"find":"File"}"#).contains("needs a window"));
+        assert!(bad(r#"{"window":{"exe":"a.exe"},"find":"  "}"#).contains("find must be"));
+        assert!(bad(r#"{"window":{"exe":"a.exe"},"find":"File","rect":[0,0,5,5]}"#).contains("either a rect or a find"));
+        assert!(bad(r#"{"window":{"exe":"a.exe"}}"#).contains("either a rect or a find"));
+    }
+
+    // ---- Lookup ----
+    const W: Rect = Rect { x: 100, y: 50, w: 800, h: 600 };
+    const FOUND: Rect = Rect { x: 120, y: 80, w: 40, h: 20 };
+
+    #[test]
+    fn a_lookup_launches_once_per_attempt() {
+        let mut l = Lookup::default();
+        assert_eq!(l.start(W), Some(0));
+        assert_eq!(l.start(W), None, "still pending");
+        assert!(l.finish(0, Some(FOUND), W));
+        assert_eq!(l.start(W), None, "done");
+    }
+
+    #[test]
+    fn an_answer_for_an_earlier_step_is_dropped() {
+        let mut l = Lookup::default();
+        let old = l.start(W).unwrap();
+        l.reset(); // the step changed while the lookup ran
+        assert!(!l.finish(old, Some(FOUND), W));
+        assert_eq!(l.rect(W), None);
+        assert_eq!(l.start(W), Some(old + 1), "the new step looks up on its own epoch");
+    }
+
+    #[test]
+    fn a_late_or_duplicate_answer_cannot_overwrite_newer_state() {
+        let mut l = Lookup::default();
+        let e = l.start(W).unwrap();
+        assert!(l.finish(e, Some(FOUND), W));
+        assert!(!l.finish(e, None, W), "duplicate");
+        assert_eq!(l.rect(W), Some(FOUND));
+        let mut l = Lookup::default();
+        assert!(!l.finish(0, Some(FOUND), W), "nothing was launched");
+    }
+
+    #[test]
+    fn a_miss_fails_until_the_user_retries() {
+        let mut l = Lookup::default();
+        let e = l.start(W).unwrap();
+        assert!(l.finish(e, None, W));
+        assert!(l.is_failed() && l.rect(W).is_none());
+        assert_eq!(l.start(W), None, "no automatic retry");
+        l.retry();
+        assert!(!l.is_failed());
+        assert_eq!(l.start(W), Some(e), "same step, new attempt");
+    }
+
+    #[test]
+    fn retry_does_not_disturb_a_pending_or_found_lookup() {
+        let mut l = Lookup::default();
+        let e = l.start(W).unwrap();
+        l.retry();
+        assert_eq!(l.start(W), None, "still pending");
+        assert!(l.finish(e, Some(FOUND), W));
+        l.retry();
+        assert_eq!(l.rect(W), Some(FOUND));
+    }
+
+    #[test]
+    fn a_found_rect_follows_a_moved_window_and_is_dropped_on_resize() {
+        let mut l = Lookup::default();
+        let e = l.start(W).unwrap();
+        l.finish(e, Some(FOUND), W);
+        let moved = Rect::new(300, 90, 800, 600);
+        assert_eq!(l.rect(moved), Some(Rect::new(320, 120, 40, 20)));
+        assert_eq!(l.start(moved), None, "moving does not trigger a new lookup");
+        let resized = Rect::new(100, 50, 900, 600);
+        assert_eq!(l.rect(resized), None);
+        assert_eq!(l.start(resized), Some(e), "resizing looks again");
     }
 
     // ---- ClickTracker ----

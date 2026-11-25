@@ -20,6 +20,7 @@ tokio = { version = "1.54.1", features = ["net", "time", "sync", "process", "io-
 tokio-tungstenite = "0.30.0"
 futures-util = "0.3.34"
 getrandom = "0.4.3"
+base64 = "0.22"
 
 [dependencies.windows]
 version = "0.62"
@@ -27,6 +28,7 @@ features = [
   "Win32_Foundation",
   "Win32_Graphics_Dwm",
   "Win32_Graphics_Gdi",
+  "Win32_Storage_Xps",
   "Win32_Security",
   "Win32_Security_Credentials",
   "Win32_System_Com",
