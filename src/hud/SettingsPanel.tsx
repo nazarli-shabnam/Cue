@@ -135,7 +135,7 @@ export function SettingsPanel({ companion }: { companion: boolean }) {
       <div className="flex items-center gap-3 text-[12px] text-white/60">
         <span className="flex-1">
           Cursor companion
-          <span className="block text-[11px] text-white/40">A small guide beside your cursor that shows where to click. Hide or show the panel with Ctrl+Shift+H.</span>
+          <span className="block text-[11px] text-white/40">A small guide beside your cursor that shows where to click. Hide or show the panel with Ctrl+Alt+Backspace.</span>
         </span>
         <button
           type="button"

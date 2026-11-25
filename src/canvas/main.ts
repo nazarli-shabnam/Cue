@@ -34,8 +34,8 @@ interface Pt {
 const FLY_MS = 420;
 const TRACE_MS = 700;
 const REST_OFFSET = 18; // css px right/below the real cursor, so the guide never covers what is being clicked
-const PURPLE = "#818cf8";
-const GREEN = "#22c55e";
+const GUIDE = "#22c55e";
+const DONE = "#ffffff"; // a step verified: a white flash, so it differs from the green guide
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const dpr = () => window.devicePixelRatio;
 
@@ -134,14 +134,14 @@ function frame(now: number): boolean {
     // resting: ease toward the spot beside the cursor
     const rest = restSpot();
     outline.style.display = "none";
-    drawHoverGlow(PURPLE, 0);
+    drawHoverGlow(GUIDE, 0);
     drawBubble(false);
     if (!rest) return drawGuide(null), false;
     guide = !guide ? rest : { x: guide.x + (rest.x - guide.x) * (1 - Math.exp(-dt / 0.07)), y: guide.y + (rest.y - guide.y) * (1 - Math.exp(-dt / 0.07)) };
     drawGuide(guide);
     return Math.hypot(rest.x - guide.x, rest.y - guide.y) > 0.5;
   }
-  const color = verified ? GREEN : PURPLE;
+  const color = verified ? DONE : GUIDE;
   const to = anchor(marker);
   if (mode === "fly") {
     const k = clamp((now - t0) / FLY_MS, 0, 1);

@@ -186,9 +186,9 @@ mod tests {
     #[test]
     fn action_lookup_matches_the_parsed_shortcut() {
         let (km, _) = Keymap::from_settings(&Hotkeys::default());
-        let sc = Shortcut::from_str("Ctrl+Shift+Space").unwrap();
+        let sc = Shortcut::from_str("Ctrl+Alt+Space").unwrap();
         assert_eq!(km.action_for(&sc), Some(Action::AnswerToggle));
-        let hide = Shortcut::from_str("Ctrl+Shift+H").unwrap();
+        let hide = Shortcut::from_str("Ctrl+Alt+Backspace").unwrap();
         assert_eq!(km.action_for(&hide), Some(Action::HudToggle));
     }
 }

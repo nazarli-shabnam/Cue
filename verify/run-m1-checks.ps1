@@ -97,8 +97,8 @@ try {
     Rec 'pill-flags-readonly-click-through-protected' $okFlags ("ex=0x{0:X} affinity=0x{1:X}" -f $ex, [W]::Affinity($hud))
 
     # 2. click-through (valid: HUD forced above TestB first, z-order asserted, then click lands on TestB)
-    [W]::Chord(@($CTRL, $SHIFT), 0x20, $false); Pump 500       # expand (raises HUD)
-    [W]::Chord(@($CTRL, $SHIFT), 0x20, $false); Pump 500       # collapse
+    [W]::Chord(@($CTRL, $ALT), 0x20, $false); Pump 500       # expand (raises HUD)
+    [W]::Chord(@($CTRL, $ALT), 0x20, $false); Pump 500       # collapse
     $zHud = [W]::Z($hud); $zB = [W]::Z($B.Handle)
     $cx = [int]($r[0] + $r[2] / 2); $cy = [int]($r[1] + $r[3] / 2)
     $inB = ($cx -ge $B.Left) -and ($cx -le $B.Right) -and ($cy -ge $B.Top) -and ($cy -le $B.Bottom)
@@ -109,7 +109,7 @@ try {
 
     # 3. card opens/closes with the hotkey, never takes focus
     $cnt['dA'] = 0
-    [W]::Chord(@($CTRL, $SHIFT), 0x20, $false); Pump 700
+    [W]::Chord(@($CTRL, $ALT), 0x20, $false); Pump 700
     $r2 = [W]::Rect($hud); $ex2 = [W]::Ex($hud)
     $okCard = (Near $r2[2] (480 * $scale)) -and ($r2[3] -gt $r[3] + 10) -and ($r2[3] -le (340 * $scale + 3)) -and (($ex2 -band $NOACT) -ne 0)
     Rec 'card-open-geometry' $okCard "rect=$($r2 -join ',') (want ~$([int](480*$scale)) wide, taller than pill, <= $([int](340*$scale)) tall, still no-activate)"
@@ -128,7 +128,7 @@ try {
     Rec 'copy-code-hotkey' ($clip -like 'def shard*') "clipboard starts with: '$($clip.Substring(0, [math]::Min(24, $clip.Length)))'"
 
     # collapse, then the dynamic chords must be free again
-    [W]::Chord(@($CTRL, $SHIFT), 0x20, $false); Pump 600
+    [W]::Chord(@($CTRL, $ALT), 0x20, $false); Pump 600
     $freeAfterUp = [W]::RegisterHotKey([IntPtr]::Zero, 9003, 0x4003, 0x26)
     $freeAfterCopy = [W]::RegisterHotKey([IntPtr]::Zero, 9004, 0x4006, 0x43)
     if ($freeAfterUp) { [void][W]::UnregisterHotKey([IntPtr]::Zero, 9003) }
@@ -137,17 +137,17 @@ try {
 
     # 6. Quick Type round trip
     $cnt['dA'] = 0
-    [W]::Chord(@($CTRL, $SHIFT), 0x4B, $false); Pump 900
+    [W]::Chord(@($CTRL, $ALT), 0x0D, $false); Pump 900
     $fgHud = ([W]::GetForegroundWindow() -eq $hud); $exQ = [W]::Ex($hud)
     Rec 'quicktype-takes-focus-and-is-interactive' ($fgHud -and (($exQ -band $NOACT) -eq 0) -and (($exQ -band $TRANSP) -eq 0) -and ([W]::Affinity($hud) -eq 0x11)) ("HUD foreground=$fgHud; ex=0x{0:X}; affinity=0x{1:X} (still protected)" -f $exQ, [W]::Affinity($hud))
     [System.Windows.Forms.SendKeys]::SendWait('hello cue{ENTER}'); Pump 900
     $exAfter = [W]::Ex($hud); $rq = [W]::Rect($hud)
     $restored = ([W]::GetForegroundWindow() -eq $A.Handle)
     Rec 'quicktype-enter-restores-focus-and-readonly' ($restored -and (($exAfter -band $NOACT) -ne 0) -and (($exAfter -band $TRANSP) -ne 0) -and ([W]::Affinity($hud) -eq 0x11) -and (Near $rq[2] (480 * $scale))) ("previous window foreground again=$restored; ex=0x{0:X}; card width={1}; blur seen by TestA during quick type (expected)={2}" -f $exAfter, $rq[2], ($cnt['dA'] -gt 0))
-    [W]::Chord(@($CTRL, $SHIFT), 0x20, $false); Pump 500   # collapse
+    [W]::Chord(@($CTRL, $ALT), 0x20, $false); Pump 500   # collapse
 
     # 7. Quick Type Esc cancels and restores focus
-    [W]::Chord(@($CTRL, $SHIFT), 0x4B, $false); Pump 900
+    [W]::Chord(@($CTRL, $ALT), 0x0D, $false); Pump 900
     [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Pump 700
     Rec 'quicktype-esc-cancels' (([W]::GetForegroundWindow() -eq $A.Handle) -and ((([W]::Ex($hud)) -band $NOACT) -ne 0)) "previous window foreground=$([W]::GetForegroundWindow() -eq $A.Handle)"
 

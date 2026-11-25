@@ -20,9 +20,9 @@ Two shortcuts, because you should not have to remember more:
 
 | Hotkey | Action |
 |---|---|
-| `Ctrl+Shift+Space` | Answer now / expand the card; press again to collapse |
-| `Ctrl+Shift+K` | Quick Type: type a question (Enter asks, Esc cancels). The one time the HUD takes focus |
-| `Ctrl+Shift+H` | Hide or show the HUD (works while it is hidden; empty `hud_toggle` in settings.json unbinds it) |
+| `Ctrl+Alt+Space` | Answer now / expand the card; press again to collapse |
+| `Ctrl+Alt+Enter` | Quick Type: type a question (Enter asks, Esc cancels). The one time the HUD takes focus |
+| `Ctrl+Alt+Backspace` | Hide or show the HUD (works while it is hidden; empty `hud_toggle` in settings.json unbinds it) |
 
 Anything else can be bound in `%APPDATA%\dev.cue.app\settings.json` (created on first run) by giving it a chord; an empty string means unbound: `mode_toggle`, `listen_toggle`, `scroll_up`, `scroll_down`, `copy_code`, `tutor_next`, `tutor_back`, `tutor_stop`. A hotkey another app already owns is reported (amber `!` on the pill) instead of crashing.
 
@@ -69,7 +69,7 @@ powershell -File verify\build-installer.ps1      # PyInstaller sidecar + Tauri N
 The installer is per-user (no admin), unsigned (Windows SmartScreen will warn), and needs the WebView2 runtime that Windows 10/11 already include. Third-party licence texts ship in `licenses\` next to the app; see `NOTICE`.
 
 ## Answers
-Open the card (`Ctrl+Shift+Space`) and Cue asks the model about the newest finished line from **Remote**; **Quick Type** (`Ctrl+Shift+K`) asks whatever you type. The last few transcript lines go along as context, and the answer streams into the card as short bullets and, when needed, one code block. A newer question cancels the older one.
+Open the card (`Ctrl+Alt+Space`) and Cue asks the model about the newest finished line from **Remote**; **Quick Type** (`Ctrl+Alt+Enter`) asks whatever you type. The last few transcript lines go along as context, and the answer streams into the card as short bullets and, when needed, one code block. A newer question cancels the older one.
 
 **Choosing the AI:** open **Settings** (the sliders icon; it opens by itself on first run), pick a provider and paste your API key. Google Gemini, OpenAI, OpenRouter, Groq and Ollama (Local, no key needed) are built in: Cue fills in the address and a sensible default model. **Test** makes one tiny request and tells you whether it works. Under **Advanced** you can change the model; choose **Custom** to point at any other OpenAI-compatible service. The key is stored in Windows Credential Manager (never in a file, the command line or a log) and is never shown again.
 

@@ -36,7 +36,7 @@ for ($i = 1; $i -le $Runs; $i++) {
     $p = Start-Process $Exe -PassThru
     Start-Sleep -Seconds $SettleSec
     $pill = Get-TreeMB $p.Id
-    [M]::Chord([byte[]](0x11, 0x10), 0x20); Start-Sleep -Seconds 8          # Ctrl+Shift+Space: open card (loads highlighter)
+    [M]::Chord([byte[]](0x11, 0x12), 0x20); Start-Sleep -Seconds 8          # Ctrl+Alt+Space: open card (loads highlighter)
     $card = Get-TreeMB $p.Id
     [M]::Chord([byte[]](0x11, 0x10), 0x54); Start-Sleep -Seconds 10         # Ctrl+Shift+T: Tutor mode (canvas window)
     $tutor = Get-TreeMB $p.Id

@@ -216,7 +216,7 @@ pub fn sync_canvas(app: &AppHandle) {
 
 /// Logical size of the companion window. It is a tiny window Rust moves with the cursor: moving it costs no repaint, unlike
 /// a full-screen overlay (which cost about half a core while the mouse moved).
-pub const COMPANION_SIZE: f64 = 56.0;
+pub const COMPANION_SIZE: f64 = 32.0;
 const COMPANION: &str = "companion";
 
 pub fn companion_raw(app: &AppHandle) -> Option<isize> {
