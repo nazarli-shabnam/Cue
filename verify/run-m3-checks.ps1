@@ -41,7 +41,7 @@ try {
   $c = Wait-Log 'sidecar cancel-older (ok|FAILED)'
   Check 'newer request cancels older of same kind' ($c -and $c[1] -eq 'ok')
 
-  $kids = Sidecars $cue.Id
+  $kids = @(Sidecars $cue.Id)
   Check 'sidecar process running under cue' ($kids.Count -ge 1) "count=$($kids.Count)"
   $cmdlines = ($kids | ForEach-Object { $_.CommandLine }) -join ' '
   Check 'no token in the sidecar command line' ($cmdlines -and $cmdlines -notmatch '[0-9a-f]{32}')
@@ -52,7 +52,7 @@ try {
     $down = Wait-Log 'sidecar down'
     $up = Wait-Log 'sidecar ready' 40
     Check 'sidecar restarts after it dies' ($down -and $up)
-    $kids = Sidecars $cue.Id
+    $kids = @(Sidecars $cue.Id)
     Check 'new sidecar process after restart' ($kids.Count -ge 1) "count=$($kids.Count)"
   }
 

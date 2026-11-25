@@ -15,3 +15,17 @@ Model weights (used as shipped, not retrained)
 
 - icon_detect_v3 from Microsoft OmniParser v2.0 (microsoft/OmniParser-v2.0), MIT licence, exported to ONNX.
 - CLIP ViT-B/32 (OpenAI; ONNX export by Xenova, Xenova/clip-vit-base-patch32), MIT licence.
+
+Runtime software shipped in the installer (licence texts: licenses/)
+
+- ONNX Runtime (MIT), rapidocr-onnxruntime with its PP-OCRv4 OCR models (Apache-2.0), OpenCV (Apache-2.0; the FFmpeg video
+  library that the wheel carries is removed from the build), NumPy (BSD-3-Clause and others), Pillow (MIT-CMU), Hugging Face
+  tokenizers (Apache-2.0), Moonshine Voice (MIT), websockets (BSD-3-Clause), pydantic (MIT), httpx (BSD-3-Clause), PyAudioWPatch
+  (Apache-2.0), pyclipper (MIT), Shapely (BSD-3-Clause, with GEOS), PyYAML (MIT), six (MIT).
+- PyInstaller's bootloader (GPL-2.0-or-later with the exception that allows use in non-GPL programs).
+- The Moonshine speech model is not shipped; the app downloads it on first use.
+
+The icon ranker (assets/icon-ranker/ranker.npz) is trained by this project. It is an adapted derivative of the Widget Captioning
+and Rico data above (CC BY 4.0): small residual adapters over the frozen CLIP encoders, trained on widget crops and their captions.
+
+Cue's own licence is not part of this notice yet.

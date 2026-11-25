@@ -1,5 +1,13 @@
-"""Where model weights live: CUE_MODELS_DIR, else <repo>/models (gitignored)."""
+"""Where model weights live: CUE_MODELS_DIR, else `models/` next to the packaged sidecar, else <repo>/models (gitignored)."""
 import os
+import sys
 from pathlib import Path
 
-MODELS = Path(os.environ.get("CUE_MODELS_DIR") or Path(__file__).resolve().parents[1] / "models")
+
+def _default() -> Path:
+    if getattr(sys, "frozen", False):  # PyInstaller build: build.ps1 stages the weights beside the exe
+        return Path(sys.executable).resolve().parent / "models"
+    return Path(__file__).resolve().parents[1] / "models"
+
+
+MODELS = Path(os.environ.get("CUE_MODELS_DIR") or _default())

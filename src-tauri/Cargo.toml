@@ -47,3 +47,9 @@ features = [
 # Smaller debug info = faster links on low-RAM machines.
 [profile.dev]
 debug = "line-tables-only"
+
+# Release builds (the installer): smaller and faster; thin LTO keeps link memory moderate.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
