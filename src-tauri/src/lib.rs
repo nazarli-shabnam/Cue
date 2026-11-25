@@ -1,6 +1,5 @@
 mod ctl;
 mod ground;
-#[cfg(debug_assertions)]
 mod hotkeys;
 mod hud;
 mod llm_presets;
