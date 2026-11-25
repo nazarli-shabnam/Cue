@@ -1,4 +1,5 @@
 mod ctl;
+mod ground;
 #[cfg(debug_assertions)]
 mod hotkeys;
 mod hud;
@@ -60,6 +61,38 @@ fn uia_probe() {
                 );
             }
             None => eprintln!("[cue] uia probe: elements={} cold_ms={cold} ms={ms} no match", els.len()),
+        }
+    });
+}
+
+/// Debug only: `CUE_GROUND_PROBE=<exe>|<instruction>` captures the app's window, asks the sidecar to find the control, and logs the
+/// physical rect next to the UIA match for the same instruction (used by verify\run-m8c-checks.ps1).
+#[cfg(debug_assertions)]
+fn ground_probe(handle: &AppHandle) {
+    let Some(spec) = std::env::var("CUE_GROUND_PROBE").ok() else { return };
+    let Some((exe, query)) = spec.split_once('|') else { return };
+    let (exe, query) = (exe.to_string(), query.to_string());
+    let sidecar = handle.state::<sidecar::Handle>().inner().clone();
+    tauri::async_runtime::spawn(async move {
+        let Some(h) = win32::target::find_window(&tutor::WindowMatch { exe: Some(exe), title: None }) else {
+            return eprintln!("[cue] ground probe: no window");
+        };
+        let uia = win32::uia::elements(h).ok().and_then(|e| uia_match::rank(&query, &e).first().map(|(e, _)| e.rect));
+        let fmt = |r: Option<tutor::Rect>| r.map_or("none".into(), |r| format!("[{},{},{},{}]", r.x, r.y, r.w, r.h));
+        // the sidecar loads its models on the first call, so time a second one as well
+        for pass in ["cold", "warm"] {
+            let t = std::time::Instant::now();
+            match ground::locate(&sidecar, h, &query).await {
+                Ok(hit) => eprintln!(
+                    "[cue] ground probe: {pass} total_ms={} sidecar_ms={} stage={} rect={} uia={}",
+                    t.elapsed().as_millis(),
+                    hit.as_ref().map_or(0, |h| h.ms),
+                    hit.as_ref().map_or("none", |h| h.stage.as_str()),
+                    fmt(hit.as_ref().map(|h| h.rect)),
+                    fmt(uia)
+                ),
+                Err(e) => return eprintln!("[cue] ground probe: error {e}"),
+            }
         }
     });
 }
@@ -279,6 +312,8 @@ pub fn run() {
             }
             #[cfg(debug_assertions)]
             uia_probe();
+            #[cfg(debug_assertions)]
+            ground_probe(&handle);
             #[cfg(debug_assertions)]
             if let Some(p) = std::env::var_os("CUE_TUTORIAL") {
                 runner::start_file(&handle, std::path::Path::new(&p));
