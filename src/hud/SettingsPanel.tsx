@@ -134,7 +134,7 @@ export function SettingsPanel() {
 
       <p className="m-0 text-[11px] leading-snug text-white/45">
         Walkthroughs send the front app's name and the labels of its buttons and menus to this provider. Never window titles, tab or file
-        names, text you typed, or screenshots.
+        names, text fields, anything you typed, or screenshots. In web browsers only the app name is sent.
       </p>
 
       {needsKey ? (

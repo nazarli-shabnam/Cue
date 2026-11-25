@@ -1,6 +1,8 @@
 //! Walkthrough planner: ask the model for a tutorial that answers a question about the app in front, then run it.
-//! What leaves the machine: the app's exe name and the labels of its visible buttons, menu items and fields (roles listed in
-//! `SHARED_ROLES`). Never window titles, tab or list-item names (they carry document and file names), field values or screenshots.
+//! What leaves the machine: the app's exe name and the labels of its visible buttons, menu items, check boxes and combo boxes
+//! (roles listed in `SHARED_ROLES`). Never window titles, tab or list-item names (they carry document and file names), text fields
+//! (their names can hold what was typed), values or screenshots. Browsers send the exe name only: UI Automation exposes web page
+//! content (links, mail subjects, ...) as controls, which cannot be told apart from the browser's own chrome.
 //! The sidecar's `plan` reply is parsed by `Tutorial::parse`, which stays the authority on what may run.
 use crate::ctl::{self, AppState};
 use crate::tutor::Tutorial;
@@ -12,7 +14,9 @@ use tauri::{AppHandle, Manager};
 const MAX_CONTROLS: usize = 150;
 const NAME_MAX: usize = 60;
 /// UIA roles whose names are control labels. Tab and list items are left out on purpose: they are document and file names.
-const SHARED_ROLES: [&str; 7] = ["Button", "MenuItem", "CheckBox", "RadioButton", "ComboBox", "SplitButton", "Edit"];
+const SHARED_ROLES: [&str; 6] = ["Button", "MenuItem", "CheckBox", "RadioButton", "ComboBox", "SplitButton"];
+/// Apps that render web content: no control labels are shared from them.
+const BROWSERS: [&str; 9] = ["chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe", "arc.exe", "iexplore.exe", "chromium.exe"];
 /// Quick Type text that asks for a walkthrough instead of a text answer.
 const PREFIXES: [&str; 6] = ["walk me through", "walk me thru", "show me how to", "show me how", "guide me through", "guide me"];
 
@@ -44,6 +48,14 @@ pub fn summarise_controls(elements: &[Element]) -> Vec<Value> {
         }
     }
     out
+}
+
+/// The control list that may be shared for `exe`: empty for browsers, else `summarise_controls`.
+pub fn shareable_controls(exe: &str, elements: &[Element]) -> Vec<Value> {
+    if BROWSERS.iter().any(|b| exe.eq_ignore_ascii_case(b)) {
+        return Vec::new();
+    }
+    summarise_controls(elements)
 }
 
 /// What a re-plan adds: the steps the user already completed.
@@ -85,7 +97,8 @@ pub fn plan(app: &AppHandle, question: &str, prev: isize, replan: Option<Replan>
         let Some((hwnd, exe)) = found else {
             return fail("Click the app you want help with, then ask again.");
         };
-        let controls = tauri::async_runtime::spawn_blocking(move || uia::elements(hwnd).map(|e| summarise_controls(&e)))
+        let shared_exe = exe.clone();
+        let controls = tauri::async_runtime::spawn_blocking(move || uia::elements(hwnd).map(|e| shareable_controls(&shared_exe, &e)))
             .await
             .ok()
             .and_then(Result::ok)
@@ -160,11 +173,19 @@ mod tests {
             el("Quarterly secrets.docx", "TabItem"),
             el("passwords.txt", "ListItem"),
             el("https://example.com/private", "Hyperlink"),
-            el("Search", "Edit"),
+            el("Search: my medical question", "Edit"),
             el("Mystery", "Other"),
         ];
         let names: Vec<_> = summarise_controls(&els).iter().map(|v| v["name"].as_str().unwrap().to_string()).collect();
-        assert_eq!(names, ["File", "Save", "Search"]);
+        assert_eq!(names, ["File", "Save"]);
+    }
+
+    #[test]
+    fn browsers_share_no_control_labels_at_all() {
+        let els = [el("Inbox (3)", "Button"), el("Reply", "Button")];
+        assert!(shareable_controls("chrome.exe", &els).is_empty());
+        assert!(shareable_controls("MSEdge.EXE", &els).is_empty());
+        assert_eq!(shareable_controls("notepad.exe", &els).len(), 2);
     }
 
     #[test]

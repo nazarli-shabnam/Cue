@@ -88,7 +88,7 @@ class FakeLLM:
 async def main() -> None:
     replies = None
     if os.environ.get("FAKE_LLM_REPLIES"):
-        with open(os.environ["FAKE_LLM_REPLIES"], encoding="utf8") as f:
+        with open(os.environ["FAKE_LLM_REPLIES"], encoding="utf-8-sig") as f:
             replies = json.load(f)
     srv = await FakeLLM(replies).start()
     print(json.dumps({"port": srv.port}), flush=True)

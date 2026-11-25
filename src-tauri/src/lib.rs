@@ -319,13 +319,16 @@ pub fn run() {
                 }
             }
             #[cfg(debug_assertions)]
-            if let Ok(q) = std::env::var("CUE_AUTOPLAN") {
-                // live checks: plan a walkthrough for the app in front once the sidecar is up
-                let app = handle.clone();
-                tauri::async_runtime::spawn(async move {
-                    tokio::time::sleep(Duration::from_secs(3)).await;
-                    planner::plan(&app, &q, 0, None);
-                });
+            if let Ok(spec) = std::env::var("CUE_AUTOPLAN") {
+                // live checks: `CUE_AUTOPLAN=<exe>|<question>` plans a walkthrough for that app once the sidecar is up
+                if let Some((exe, q)) = spec.split_once('|') {
+                    let (app, exe, q) = (handle.clone(), exe.to_string(), q.to_string());
+                    tauri::async_runtime::spawn(async move {
+                        tokio::time::sleep(Duration::from_secs(3)).await;
+                        let hwnd = win32::target::find_window(&tutor::WindowMatch { exe: Some(exe), title: None }).unwrap_or(0);
+                        planner::plan(&app, &q, hwnd, None);
+                    });
+                }
             }
             #[cfg(debug_assertions)]
             uia_probe();
