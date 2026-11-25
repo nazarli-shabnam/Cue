@@ -12,8 +12,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 from tokenizers import Tokenizer
+from ..paths import MODELS
 
-DIR = Path(__file__).resolve().parents[2] / "models" / "clip-vit-b32"
+DIR = MODELS / "clip-vit-b32"
 MEAN = np.array([0.48145466, 0.4578275, 0.40821073], dtype=np.float32)
 STD = np.array([0.26862954, 0.26130258, 0.27577711], dtype=np.float32)
 TEMPLATES = ("an icon of {}", "a {} button icon")

@@ -11,8 +11,9 @@ import numpy as np
 from PIL import Image
 
 from . import clip
+from ..paths import MODELS
 
-PATH = Path(__file__).resolve().parents[2] / "models" / "icon-ranker" / "ranker.npz"
+PATH = MODELS / "icon-ranker" / "ranker.npz"
 _w: tuple[np.ndarray, np.ndarray] | None = None
 
 
