@@ -52,6 +52,15 @@ powershell -File protocol\gen.ps1 -Check                                   # fai
 ```
 Debug builds run the sidecar from `ml-sidecar\.venv`; a `cue-sidecar\cue-sidecar.exe` next to `cue.exe` takes precedence. `CUE_SIDECAR_PROBE=<n>` (debug only) logs ping round-trip percentiles.
 
+### Build the installer from a clean clone
+The grounding models are not in git (except the 2 MB icon ranker under `assets/icon-ranker/`). `models/` is filled by one command, which downloads CLIP, copies the ranker and exports the icon detector to ONNX in a throwaway CPU-torch environment (needs `uv`; skip it with `--skip-detector` if you only want the rest):
+```powershell
+uv pip install --python ml-sidecar\.venv\Scripts\python.exe -r eval\requirements.txt
+ml-sidecar\.venv\Scripts\python.exe -m eval.fetch_models
+powershell -File verify\build-installer.ps1      # PyInstaller sidecar + Tauri NSIS installer; prints path, size, sha256
+```
+The installer is per-user (no admin), unsigned (Windows SmartScreen will warn), and needs the WebView2 runtime that Windows 10/11 already include. Third-party licence texts ship in `licenses\` next to the app; see `NOTICE`.
+
 ## Answers
 Open the card (`Ctrl+Shift+Space`) and Cue asks the model about the newest finished line from **Remote**; **Quick Type** (`Ctrl+Shift+K`) asks whatever you type. The last few transcript lines go along as context, and the answer streams into the card as short bullets and, when needed, one code block. A newer question cancels the older one.
 
