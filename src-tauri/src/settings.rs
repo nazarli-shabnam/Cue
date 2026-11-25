@@ -7,6 +7,8 @@ use std::path::PathBuf;
 pub struct Hotkeys {
     pub answer_toggle: String,
     pub quick_type: String,
+    /// Show or hide the whole HUD. Claimed even while the HUD is hidden, so it can always bring it back.
+    pub hud_toggle: String,
     pub mode_toggle: String,
     pub scroll_up: String,
     pub scroll_down: String,
@@ -24,6 +26,7 @@ impl Default for Hotkeys {
         Self {
             answer_toggle: "Ctrl+Shift+Space".into(),
             quick_type: "Ctrl+Shift+K".into(),
+            hud_toggle: "Ctrl+Shift+H".into(),
             // everything else is a button on the HUD; type a chord here to bind one (empty = unbound)
             mode_toggle: String::new(),
             scroll_up: String::new(),
@@ -100,12 +103,20 @@ impl Llm {
     }
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Settings {
     pub hotkeys: Hotkeys,
     pub hud: HudLayout,
     pub llm: Llm,
+    /// The small guide that rests beside the cursor and shows where to click during a walkthrough.
+    pub companion: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { hotkeys: Hotkeys::default(), hud: HudLayout::default(), llm: Llm::default(), companion: true }
+    }
 }
 
 impl Settings {
@@ -119,13 +130,18 @@ impl Settings {
 
     /// Store the `llm` section in `dir/settings.json`, keeping every other key (including unknown ones) as it is.
     pub fn save_llm(dir: &std::path::Path, llm: &Llm) -> Result<(), String> {
+        Self::save_key(dir, "llm", serde_json::to_value(llm).map_err(|e| e.to_string())?)
+    }
+
+    /// Set one top-level key of `dir/settings.json`, keeping every other key (including unknown ones) as it is.
+    pub fn save_key(dir: &std::path::Path, key: &str, value: serde_json::Value) -> Result<(), String> {
         let path = dir.join("settings.json");
         let mut root: serde_json::Value = match std::fs::read_to_string(&path) {
             Ok(t) => serde_json::from_str(&t).unwrap_or_else(|_| serde_json::json!({})),
             Err(_) => serde_json::json!({}),
         };
         let obj = root.as_object_mut().ok_or("settings.json is not an object")?;
-        obj.insert("llm".into(), serde_json::to_value(llm).map_err(|e| e.to_string())?);
+        obj.insert(key.into(), value);
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         std::fs::write(&path, serde_json::to_string_pretty(&root).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
     }
@@ -227,11 +243,35 @@ mod tests {
     }
 
     #[test]
-    fn only_two_hotkeys_are_bound_by_default() {
+    fn only_three_hotkeys_are_bound_by_default() {
         let h = Hotkeys::default();
-        assert_eq!((h.answer_toggle.as_str(), h.quick_type.as_str()), ("Ctrl+Shift+Space", "Ctrl+Shift+K"));
+        assert_eq!(
+            (h.answer_toggle.as_str(), h.quick_type.as_str(), h.hud_toggle.as_str()),
+            ("Ctrl+Shift+Space", "Ctrl+Shift+K", "Ctrl+Shift+H")
+        );
         let bound = [&h.mode_toggle, &h.scroll_up, &h.scroll_down, &h.copy_code, &h.listen_toggle, &h.tutor_next, &h.tutor_back, &h.tutor_stop];
         assert!(bound.iter().all(|c| c.is_empty()));
+    }
+
+    #[test]
+    fn companion_is_on_by_default_and_can_be_switched_off() {
+        assert!(Settings::default().companion);
+        assert!(Settings::parse("{}").0.companion);
+        assert!(!Settings::parse(r#"{"companion":false}"#).0.companion);
+    }
+
+    #[test]
+    fn save_key_keeps_other_keys() {
+        let d = std::env::temp_dir().join(format!("cue-savekey-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("settings.json"), r#"{"hotkeys":{"quick_type":"Ctrl+Alt+K"},"future":{"x":1}}"#).unwrap();
+        Settings::save_key(&d, "companion", serde_json::json!(false)).unwrap();
+        let (s, _) = Settings::load(d.clone());
+        assert!(!s.companion);
+        assert_eq!(s.hotkeys.quick_type, "Ctrl+Alt+K");
+        assert!(std::fs::read_to_string(d.join("settings.json")).unwrap().contains("\"future\""));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

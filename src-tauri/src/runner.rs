@@ -36,13 +36,16 @@ pub struct Active {
 }
 
 /// Physical-pixel ring + step number, as the canvas draws it.
-#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, PartialEq)]
 struct Marker {
     x: i32,
     y: i32,
     w: i32,
     h: i32,
     step: usize,
+    total: usize,
+    /// Shown in the companion's bubble next to the target.
+    instruction: String,
 }
 
 /// Latest marker, re-sent when a canvas finishes loading (it may be created after the first emit).
@@ -122,7 +125,7 @@ fn ensure_ground(app: &AppHandle, a: &mut Active) {
 }
 
 fn set_marker(app: &AppHandle, m: Option<Marker>) {
-    *MARKER.lock().unwrap() = m;
+    *MARKER.lock().unwrap() = m.clone();
     match m {
         Some(m) => {
             let _ = app.emit("render-target", m);
@@ -144,7 +147,7 @@ fn set_marker(app: &AppHandle, m: Option<Marker>) {
 
 /// Canvas finished loading: give it the current ring.
 pub fn resend_marker(app: &AppHandle) {
-    let m = *MARKER.lock().unwrap();
+    let m = MARKER.lock().unwrap().clone();
     if let Some(m) = m {
         let _ = app.emit("render-target", m);
     }
@@ -165,7 +168,7 @@ fn show(app: &AppHandle, a: &mut Active) {
             a.waiting = false;
             if a.last != Some(r) {
                 a.last = Some(r);
-                set_marker(app, Some(Marker { x: r.x, y: r.y, w: r.w, h: r.h, step: step_no }));
+                set_marker(app, Some(Marker { x: r.x, y: r.y, w: r.w, h: r.h, step: step_no, total, instruction: instruction.clone() }));
             }
         }
         Some(Resolved::Waiting(line)) => {
@@ -225,7 +228,8 @@ fn click_inside(step: &Step, cache: &mut Option<(WindowMatch, isize)>, lookup: &
 
 /// True when the tutorial just finished.
 fn advance(app: &AppHandle, a: &mut Active) -> bool {
-    if let Some(m) = *MARKER.lock().unwrap() {
+    let marker = MARKER.lock().unwrap().clone();
+    if let Some(m) = marker {
         let _ = app.emit("step-verified", m);
     }
     if a.session.advance() {

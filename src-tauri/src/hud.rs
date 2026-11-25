@@ -116,6 +116,8 @@ pub struct HudState {
     /// Short-lived confirmation ("Copied").
     pub toast: Option<String>,
     pub tutor: Option<TutorView>,
+    /// Cursor companion on (a setting; shown as a switch in the settings panel).
+    pub companion: bool,
     #[serde(skip)]
     return_to: Phase,
     #[serde(skip)]
@@ -139,6 +141,7 @@ impl Default for HudState {
             warning: None,
             toast: None,
             tutor: None,
+            companion: true,
             return_to: Phase::Pill,
             listen: Listen::Off,
             answer_id: 0,

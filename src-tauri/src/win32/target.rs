@@ -9,7 +9,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetAncestor, GetForegroundWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, WindowFromPoint, GA_ROOT,
+    EnumWindows, GetAncestor, GetCursorPos, GetForegroundWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, WindowFromPoint, GA_ROOT,
 };
 
 fn exe_name(h: HWND) -> Option<String> {
@@ -115,6 +115,13 @@ pub fn frame(raw: isize) -> Option<(Rect, u32)> {
         let dpi = GetDpiForWindow(h);
         Some((Rect::new(r.left, r.top, r.right - r.left, r.bottom - r.top), if dpi == 0 { 96 } else { dpi }))
     }
+}
+
+/// The cursor in physical pixels (virtual-desktop space).
+pub fn cursor_pos() -> Option<(i32, i32)> {
+    let mut p = POINT::default();
+    unsafe { GetCursorPos(&mut p).ok()? };
+    Some((p.x, p.y))
 }
 
 /// Top-level window under a physical-pixel point. Our own transparent overlays are click-through

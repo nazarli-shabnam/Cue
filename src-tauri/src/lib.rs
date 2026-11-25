@@ -1,5 +1,6 @@
 mod ctl;
 mod ground;
+mod companion;
 mod hotkeys;
 mod hud;
 mod llm_presets;
@@ -225,6 +226,7 @@ async fn llm_test(app: AppHandle) -> Result<String, String> {
 #[tauri::command]
 fn canvas_ready(app: AppHandle) {
     runner::resend_marker(&app);
+    companion::resend_cursor(&app);
 }
 
 /// Settings folder. Debug builds can point `CUE_CONFIG_DIR` at a throwaway folder (used by the live checks).
@@ -270,6 +272,7 @@ pub fn run() {
             let config_dir = config_dir(&handle)?;
             let (settings, settings_warning) = Settings::load(config_dir.clone());
             let mut hud = HudState::default();
+            hud.companion = settings.companion;
             let (keymap, key_warnings) = Keymap::from_settings(&settings.hotkeys);
             let dpi_warning = (!win32::dpi::is_per_monitor_v2())
                 .then(|| "DPI awareness is not Per-Monitor-V2: overlay placement may be off".to_string());
@@ -294,6 +297,8 @@ pub fn run() {
 
             windows::create_hud(&handle)?;
             tray::build(&handle)?;
+            companion::start(&handle);
+            windows::sync_canvas(&handle);
             win32::stealth::set_display_hook({
                 let app = handle.clone();
                 move || {

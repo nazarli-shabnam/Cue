@@ -22,6 +22,7 @@ Two shortcuts, because you should not have to remember more:
 |---|---|
 | `Ctrl+Shift+Space` | Answer now / expand the card; press again to collapse |
 | `Ctrl+Shift+K` | Quick Type: type a question (Enter asks, Esc cancels). The one time the HUD takes focus |
+| `Ctrl+Shift+H` | Hide or show the HUD (works while it is hidden; empty `hud_toggle` in settings.json unbinds it) |
 
 Anything else can be bound in `%APPDATA%\dev.cue.app\settings.json` (created on first run) by giving it a chord; an empty string means unbound: `mode_toggle`, `listen_toggle`, `scroll_up`, `scroll_down`, `copy_code`, `tutor_next`, `tutor_back`, `tutor_stop`. A hotkey another app already owns is reported (amber `!` on the pill) instead of crashing.
 
@@ -51,6 +52,9 @@ powershell -File ml-sidecar\build.ps1                                      # pac
 powershell -File protocol\gen.ps1 -Check                                   # fails if generated types are stale
 ```
 Debug builds run the sidecar from `ml-sidecar\.venv`; a `cue-sidecar\cue-sidecar.exe` next to `cue.exe` takes precedence. `CUE_SIDECAR_PROBE=<n>` (debug only) logs ping round-trip percentiles.
+
+### Cursor companion
+A small guide rests beside your cursor. During a walkthrough it flies to the control, draws its border when the control is large and hovers over it when it is small, with the instruction in a bubble next to it. Turn it off in Settings (or from the tray). It never takes focus or clicks, and screen capture does not see it.
 
 ### Walkthroughs
 Type `walk me through saving a file` (or `show me how to ...`, `guide me through ...`) in Quick Type while the app you need help with is in front, or press **Walk me through it** under any answer. Cue asks your model for up to 10 click and hotkey steps, then draws the ring step by step like any other tutorial. If a control cannot be found the pill offers **Re-plan**. The model is sent the app's name and the labels of its buttons and menus, never window titles, tab or file names, text fields or screenshots; for web browsers only the app name is sent. `verify\run-m11-checks.ps1` exercises the whole flow against a fake model server.

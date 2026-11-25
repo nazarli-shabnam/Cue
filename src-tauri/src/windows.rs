@@ -37,6 +37,11 @@ fn raw_hwnd(app: &AppHandle, label: &str) -> Result<isize, String> {
     Ok(w.hwnd().map_err(|e| e.to_string())?.0 as isize) // HWND is !Send; carry it as an integer
 }
 
+/// A raw handle carried as an integer (`HWND` is `!Send`) back to an `HWND`.
+pub fn hwnd_from(raw: isize) -> HWND {
+    HWND(raw as *mut c_void)
+}
+
 pub fn hud_raw(app: &AppHandle) -> Option<isize> {
     raw_hwnd(app, "hud").ok()
 }
@@ -191,6 +196,66 @@ pub async fn show_canvas(app: AppHandle) -> Result<(), String> {
         apply_flags(&app, &label, false)?;
     }
     Ok(())
+}
+
+/// The canvases exist while a tutorial is running (Tutor mode), and not otherwise.
+pub fn sync_canvas(app: &AppHandle) {
+    let want = app.state::<AppState>().hud.lock().unwrap().mode == crate::hud::Mode::Tutor;
+    let a = app.clone();
+    // never build/destroy windows from the main thread (deadlock on Windows)
+    tauri::async_runtime::spawn(async move {
+        if want {
+            let _ = show_canvas(a).await;
+        } else {
+            hide_canvas(&a);
+        }
+    });
+}
+
+// ---- companion (the small guide beside the cursor, outside tutorials) --------------------------------------------
+
+/// Logical size of the companion window. It is a tiny window Rust moves with the cursor: moving it costs no repaint, unlike
+/// a full-screen overlay (which cost about half a core while the mouse moved).
+pub const COMPANION_SIZE: f64 = 56.0;
+const COMPANION: &str = "companion";
+
+pub fn companion_raw(app: &AppHandle) -> Option<isize> {
+    raw_hwnd(app, COMPANION).ok()
+}
+
+/// Create (first time) or show the companion window at `at` (physical px, top-left). Must run off the main thread.
+pub async fn show_companion(app: AppHandle, at: (i32, i32), physical_size: u32) -> Result<(), String> {
+    if app.get_webview_window(COMPANION).is_none() {
+        WebviewWindowBuilder::new(&app, COMPANION, WebviewUrl::App("companion.html".into()))
+            .title("Cue Companion")
+            .inner_size(COMPANION_SIZE, COMPANION_SIZE)
+            .decorations(false)
+            .transparent(true)
+            .shadow(false)
+            .skip_taskbar(true)
+            .always_on_top(true)
+            .resizable(false)
+            .focusable(false)
+            .content_protected(protect())
+            .focused(false)
+            .visible(false)
+            .build()
+            .map_err(|e| e.to_string())?;
+    }
+    let w = app.get_webview_window(COMPANION).ok_or("no companion window")?;
+    for _ in 0..2 {
+        let _ = w.set_position(PhysicalPosition::new(at.0, at.1));
+        let _ = w.set_size(PhysicalSize::new(physical_size, physical_size));
+    }
+    w.set_ignore_cursor_events(true).map_err(|e| e.to_string())?;
+    w.show().map_err(|e| e.to_string())?;
+    apply_flags(&app, COMPANION, false)
+}
+
+pub fn hide_companion(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window(COMPANION) {
+        let _ = w.hide();
+    }
 }
 
 pub fn hide_canvas(app: &AppHandle) {

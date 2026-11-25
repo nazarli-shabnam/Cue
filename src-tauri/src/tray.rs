@@ -8,10 +8,11 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let mode = MenuItemBuilder::with_id("toggle_mode", "Switch Copilot / Tutor").build(app)?;
     let listen = MenuItemBuilder::with_id("toggle_listen", "Start / stop listening").build(app)?;
     let settings = MenuItemBuilder::with_id("settings", "Settings…").build(app)?;
+    let companion = MenuItemBuilder::with_id("toggle_companion", "Show / hide cursor companion").build(app)?;
     let quit = MenuItemBuilder::with_id("quit", "Quit Cue").build(app)?;
     let stop = MenuItemBuilder::with_id("tutorial_stop", "Stop tutorial").build(app)?;
     let (entries, _) = crate::runner::list(app);
-    let mut menu = MenuBuilder::new(app).items(&[&toggle, &mode, &listen, &settings, &PredefinedMenuItem::separator(app)?]);
+    let mut menu = MenuBuilder::new(app).items(&[&toggle, &mode, &listen, &companion, &settings, &PredefinedMenuItem::separator(app)?]);
     for e in &entries {
         let item = MenuItemBuilder::with_id(format!("tutorial:{}", e.id), format!("Start tutorial: {}", e.title)).build(app)?;
         menu = menu.item(&item);
@@ -26,6 +27,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             "toggle_hud" => crate::ctl::toggle_visible(app),
             "toggle_mode" => crate::ctl::toggle_mode(app),
             "toggle_listen" => crate::ctl::listen_toggle(app),
+            "toggle_companion" => crate::companion::toggle(app),
             "settings" => crate::ctl::settings_open(app),
             "tutorial_stop" => crate::runner::stop(app, Some("Tutorial stopped")),
             "quit" => app.exit(0),
