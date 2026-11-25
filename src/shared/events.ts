@@ -27,6 +27,8 @@ export interface TutorView {
   total: number;
   instruction: string;
   status: string | null;
+  /** The step could not be found on screen: offer to plan the rest again. */
+  replan: boolean;
 }
 
 export interface HudState {

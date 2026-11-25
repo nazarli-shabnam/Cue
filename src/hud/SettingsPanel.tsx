@@ -132,6 +132,11 @@ export function SettingsPanel() {
         )}
       </div>
 
+      <p className="m-0 text-[11px] leading-snug text-white/45">
+        Walkthroughs send the front app's name and the labels of its buttons and menus to this provider. Never window titles, tab or file
+        names, text you typed, or screenshots.
+      </p>
+
       {needsKey ? (
         <label className="flex flex-col gap-1 text-[12px] text-white/60">
           API key
