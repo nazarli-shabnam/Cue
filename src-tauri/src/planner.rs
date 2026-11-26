@@ -86,6 +86,7 @@ pub fn plan(app: &AppHandle, question: &str, prev: isize, replan: Option<Replan>
         });
         return;
     }
+    let (done, auto_replanned) = replan.map(|r| (r.done, r.auto_replanned)).unwrap_or_default();
     let handle = app.state::<crate::sidecar::Handle>().inner().clone();
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -95,8 +96,14 @@ pub fn plan(app: &AppHandle, question: &str, prev: isize, replan: Option<Replan>
             eprintln!("[cue] plan failed: {msg}"); // fixed messages only, never the question or the plan
             ctl::mutate(&app, |s| s.apply_answer(id, vec![], None, true, Some(msg.clone())));
         };
-        let found = if prev != 0 { target::app_of(prev) } else { None }.or_else(target::foreground_app);
+        // An automatic re-plan reads only the tutorial's own window: if that is gone it stops (the "Re-plan" pill remains)
+        // and never looks at whatever is in front.
+        let found = if prev != 0 { target::app_of(prev) } else { None };
+        let found = if auto_replanned { found } else { found.or_else(target::foreground_app) };
         let Some((hwnd, exe)) = found else {
+            if auto_replanned {
+                return fail("The app window closed, so the walkthrough was not re-planned.");
+            }
             return fail("Click the app you want help with, then ask again.");
         };
         let shared_exe = exe.clone();
@@ -105,7 +112,6 @@ pub fn plan(app: &AppHandle, question: &str, prev: isize, replan: Option<Replan>
             .ok()
             .and_then(Result::ok)
             .unwrap_or_default();
-        let (done, auto_replanned) = replan.map(|r| (r.done, r.auto_replanned)).unwrap_or_default();
         let payload = json!({
             "question": question, "exe": exe, "controls": controls, "done": done,
             "base_url": target.base_url, "model": target.model, "key": target.key,
