@@ -89,6 +89,16 @@
     [
      "Word wrap"
     ]
+   ],
+   "gold_alt": [
+    [
+     [
+      "Settings"
+     ],
+     [
+      "Word wrap"
+     ]
+    ]
    ]
   },
   {
@@ -521,6 +531,13 @@
     ],
     [
      "New Incognito window"
+    ]
+   ],
+   "gold_alt": [
+    [
+     [
+      "Ctrl+Shift+N"
+     ]
     ]
    ]
   },
