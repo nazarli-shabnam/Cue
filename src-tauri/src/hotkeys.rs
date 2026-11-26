@@ -1,4 +1,4 @@
-//! Global hotkeys. Only three are bound by default (answer, Quick Type, show/hide HUD); everything else is a HUD button, and extra chords
+//! Global hotkeys. Only one is bound by default (show/hide the HUD); everything else is a HUD button, and extra chords
 //! can be added in settings.json. Scroll/copy chords are claimed only while the card is open so they never
 //! take keys from your IDE the rest of the time. Conflicts with other apps are reported, never fatal.
 use crate::settings::Hotkeys;
@@ -162,7 +162,7 @@ mod tests {
     fn default_hotkeys_all_parse() {
         let (km, warnings) = Keymap::from_settings(&Hotkeys::default());
         assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!(km.entries.len(), 3, "only the three core shortcuts are bound by default");
+        assert_eq!(km.entries.len(), 1, "only show/hide is bound by default");
     }
 
     #[test]
@@ -180,15 +180,13 @@ mod tests {
         let (km, warnings) = Keymap::from_settings(&h);
         assert_eq!(warnings.len(), 1);
         assert!(km.entry(Action::QuickType).is_none());
-        assert!(km.entry(Action::AnswerToggle).is_some());
+        assert!(km.entry(Action::HudToggle).is_some());
     }
 
     #[test]
     fn action_lookup_matches_the_parsed_shortcut() {
         let (km, _) = Keymap::from_settings(&Hotkeys::default());
-        let sc = Shortcut::from_str("Ctrl+Alt+Space").unwrap();
-        assert_eq!(km.action_for(&sc), Some(Action::AnswerToggle));
-        let hide = Shortcut::from_str("Ctrl+Alt+Backspace").unwrap();
-        assert_eq!(km.action_for(&hide), Some(Action::HudToggle));
+        let sc = Shortcut::from_str("Ctrl+Space").unwrap();
+        assert_eq!(km.action_for(&sc), Some(Action::HudToggle));
     }
 }

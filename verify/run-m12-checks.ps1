@@ -84,10 +84,10 @@ try {
   Check 'companion off: no companion window' ([Dev]::Windows($c.Id, 'Cue Companion') -eq 0)
 
   # 2) the hide chord toggles the HUD both ways, also while it is hidden
-  [Dev]::Chord(@($VK_CTRL, $VK_ALT), $VK_BACK); Start-Sleep -Milliseconds 600
-  Check 'Ctrl+Alt+Backspace hides the HUD' ([string](Get-Content -Raw $log) -match 'hud visible=false')
-  [Dev]::Chord(@($VK_CTRL, $VK_ALT), $VK_BACK); Start-Sleep -Milliseconds 600
-  Check 'Ctrl+Alt+Backspace brings it back while hidden' ([string](Get-Content -Raw $log) -match 'hud visible=true')
+  [Dev]::Chord(@($VK_CTRL), 0x20); Start-Sleep -Milliseconds 600
+  Check 'Ctrl+Space hides the HUD' ([string](Get-Content -Raw $log) -match 'hud visible=false')
+  [Dev]::Chord(@($VK_CTRL), 0x20); Start-Sleep -Milliseconds 600
+  Check 'Ctrl+Space brings it back while hidden' ([string](Get-Content -Raw $log) -match 'hud visible=true')
 
   # 3) companion on (default): canvases exist, the guide rests beside the cursor, idle cost is small
   $c = Start-Cue $cfgOn $null

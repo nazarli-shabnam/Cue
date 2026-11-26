@@ -24,10 +24,10 @@ pub struct Hotkeys {
 impl Default for Hotkeys {
     fn default() -> Self {
         Self {
-            answer_toggle: "Ctrl+Alt+Space".into(),
-            quick_type: "Ctrl+Alt+Enter".into(),
-            hud_toggle: "Ctrl+Alt+Backspace".into(),
+            hud_toggle: "Ctrl+Space".into(),
             // everything else is a button on the HUD; type a chord here to bind one (empty = unbound)
+            answer_toggle: String::new(),
+            quick_type: String::new(),
             mode_toggle: String::new(),
             scroll_up: String::new(),
             scroll_down: String::new(),
@@ -180,7 +180,7 @@ mod tests {
         let (s, w) = Settings::parse(r#"{"hotkeys":{"quick_type":"Ctrl+Alt+K"}}"#);
         assert!(w.is_none());
         assert_eq!(s.hotkeys.quick_type, "Ctrl+Alt+K");
-        assert_eq!(s.hotkeys.answer_toggle, "Ctrl+Alt+Space");
+        assert_eq!(s.hotkeys.hud_toggle, "Ctrl+Space");
         assert_eq!(s.hud.card_max_height, 340.0);
     }
 
@@ -243,13 +243,10 @@ mod tests {
     }
 
     #[test]
-    fn only_three_hotkeys_are_bound_by_default() {
+    fn only_one_hotkey_is_bound_by_default() {
         let h = Hotkeys::default();
-        assert_eq!(
-            (h.answer_toggle.as_str(), h.quick_type.as_str(), h.hud_toggle.as_str()),
-            ("Ctrl+Alt+Space", "Ctrl+Alt+Enter", "Ctrl+Alt+Backspace")
-        );
-        let bound = [&h.mode_toggle, &h.scroll_up, &h.scroll_down, &h.copy_code, &h.listen_toggle, &h.tutor_next, &h.tutor_back, &h.tutor_stop];
+        assert_eq!(h.hud_toggle, "Ctrl+Space");
+        let bound = [&h.answer_toggle, &h.quick_type, &h.mode_toggle, &h.scroll_up, &h.scroll_down, &h.copy_code, &h.listen_toggle, &h.tutor_next, &h.tutor_back, &h.tutor_stop];
         assert!(bound.iter().all(|c| c.is_empty()));
     }
 

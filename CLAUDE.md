@@ -10,7 +10,7 @@ Design rationale, milestones, plans and test results live in local-only `docs/` 
 ## Architecture
 Topology: `React <-(Tauri commands/events)-> Rust <-(WebSocket)-> Python sidecar`. **The webview never connects to the sidecar.**
 
-- **`/src-tauri` (Rust + Tauri v2) — hub:** windows (`hud`, lazy per-monitor `canvas`), hotkeys (`Ctrl+Alt+Space` card, `Ctrl+Alt+Enter` Quick Type, `Ctrl+Alt+Backspace` show/hide HUD), sidecar lifecycle (Job Object, `KILL_ON_JOB_CLOSE`), screenshot capture, tutor state + hit-testing (`tutor.rs` pure logic, `runner.rs` session/consumer thread, `tutorials.rs` loading).
+- **`/src-tauri` (Rust + Tauri v2) — hub:** windows (`hud`, lazy per-monitor `canvas`), hotkeys (`Ctrl+Space` show/hide HUD; card and Quick Type are HUD buttons), sidecar lifecycle (Job Object, `KILL_ON_JOB_CLOSE`), screenshot capture, tutor state + hit-testing (`tutor.rs` pure logic, `runner.rs` session/consumer thread, `tutorials.rs` loading).
 - **`/src` (React + TS + Tailwind):** HUD (Transcript / Hints / Tutor card) and SVG canvas renderer. Renderer only; no verification logic.
 - **`/ml-sidecar` (Python):** WS on `127.0.0.1`, **ephemeral port + per-launch token** from Rust; binary frames for images/audio.
   - Ear: Silero VAD -> `moonshine-voice` (primary, English), `faster-whisper` fallback; echo-gate mic vs loopback.
@@ -34,7 +34,7 @@ Topology: `React <-(Tauri commands/events)-> Rust <-(WebSocket)-> Python sidecar
 - **tao rewrites window styles.** Any Tauri/tao call that changes a window flag (show/hide, `set_focusable`, `set_ignore_cursor_events`) makes tao rewrite the whole style and can hide the window or wipe our Win32 flags. Keep tao's flags truthful (`focusable`, `content_protected`, tao `show()`), and apply `win32::stealth` flags LAST, after every such call.
 - Never build/destroy windows from a main-thread callback (deadlocks on Windows); use `tauri::async_runtime::spawn`. `HWND` is `!Send`: carry it as an integer.
 - Hooks (`win32/hooks.rs`): the mouse hook lives for a session, the keyboard hook only during a hotkey step and compares only the expected chord (never stores/logs other keys). Callbacks do no work beyond enqueue; hit-testing runs on the consumer thread. Log nothing slow before the ring is emitted (stderr costs ms).
-- HUD state (`hud.rs`) is Rust-owned; the webview renders it. Hotkeys: only `Ctrl+Alt+Space`, `Ctrl+Alt+Enter` and `Ctrl+Alt+Backspace` (show/hide the HUD; handled even while hidden, it is the way back) are bound by default; every other action is a HUD button (`ctl::hud_action`) and can optionally get a chord in settings.json (empty = unbound). Scroll/copy chords are claimed only while the card is open. No global `Esc`.
+- HUD state (`hud.rs`) is Rust-owned; the webview renders it. Hotkeys: only `Ctrl+Space` (show/hide the HUD; handled even while hidden, it is the way back) is bound by default; every other action is a HUD button (`ctl::hud_action`) and can optionally get a chord in settings.json (empty = unbound). Scroll/copy chords are claimed only while the card is open. No global `Esc`.
 
 ## Commands
 - Run: `pnpm install && pnpm tauri dev`. Typecheck: `pnpm typecheck`. Unit tests: `cd src-tauri && cargo test --lib`.
