@@ -4,7 +4,7 @@ Scores each plan against `eval/plan_cases.json` without touching any window:
   valid     the reply parsed into a plan (after the planner's one repair retry), or was a correct refusal
   in_list   share of click steps whose `find` equals a visible control label (the rest rely on a menu opening first)
   gold      every required step group is matched, in order, by some step (its `find` or hotkey keys contain an accepted word);
-            a case with empty gold passes only when the model refuses ("cannot help")
+            a case may list `gold_alt` (other valid paths, e.g. a shortcut alone); a case with empty gold passes only when the model refuses ("cannot help")
 Usage (from ml-sidecar so `cue_sidecar` imports): python -m eval.plan_eval --base-url URL --model NAME [--key-env CUE_API_KEY] [--out f.json]
 """
 from __future__ import annotations
@@ -73,7 +73,7 @@ async def run_case(case: dict, complete: Complete) -> dict:
         row["error"] = row_error
     if plan:
         hit, total = in_list_rate(plan, case["controls"])
-        row.update(steps=len(plan["steps"]), in_list=hit, clicks=total, gold=bool(case["gold"]) and gold_hit(plan, case["gold"]))
+        row.update(steps=len(plan["steps"]), in_list=hit, clicks=total, gold=bool(case["gold"]) and any(gold_hit(plan, g) for g in [case["gold"], *case.get("gold_alt", [])]))
     else:
         row["gold"] = refused and not case["gold"]
     return row
