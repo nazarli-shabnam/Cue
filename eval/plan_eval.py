@@ -49,6 +49,21 @@ def in_list_rate(plan: dict, controls: list[list[str]]) -> tuple[int, int]:
     return sum(s["target"]["find"].casefold() in names for s in clicks), len(clicks)
 
 
+def _transient(e: client.LLMError) -> bool:
+    return str(e).startswith(("The model service returned an error", "The model service timed out", "Cannot reach"))
+
+
+async def _call(complete: Complete, messages: list[dict]) -> str:
+    """One model call; a transient server error (5xx, timeout) is retried once so it is not scored as a bad plan."""
+    try:
+        return await complete(messages)
+    except client.LLMError as e:
+        if not _transient(e):
+            raise
+        await asyncio.sleep(2)
+        return await complete(messages)
+
+
 async def run_case(case: dict, complete: Complete) -> dict:
     exe = planner.clean_exe(case["exe"])
     controls = planner.clean_controls([{"name": n, "role": r} for n, r in case["controls"]])
@@ -56,7 +71,7 @@ async def run_case(case: dict, complete: Complete) -> dict:
     t0, plan, refused, row_error = time.perf_counter(), None, False, ""
     for _ in range(2):  # same budget as the sidecar: one repair retry
         try:
-            text = await complete(messages)
+            text = await _call(complete, messages)
         except client.LLMError as e:  # e.g. a free-tier rate limit: record it, do not abort the whole run
             row_error = str(e)
             break
@@ -82,22 +97,28 @@ async def run_case(case: dict, complete: Complete) -> dict:
 def summarize(rows: list[dict]) -> dict:
     n = len(rows)
     clicks = sum(r.get("clicks", 0) for r in rows)
+    per_case: dict[str, str] = {}
+    for r in rows:
+        ok, tot = map(int, per_case.get(r["id"], "0/0").split("/"))
+        per_case[r["id"]] = f"{ok + bool(r['gold'])}/{tot + 1}"
     return {
-        "cases": n,
+        "runs": n,
         "valid_or_refused": sum(r["valid"] or r["refused"] for r in rows) / n,
         "gold_pass": sum(r["gold"] for r in rows) / n,
         "in_list": (sum(r.get("in_list", 0) for r in rows) / clicks) if clicks else 0.0,
         "p50_ms": sorted(r["ms"] for r in rows)[n // 2],
         "max_ms": max(r["ms"] for r in rows),
         "errors": sum("error" in r for r in rows),
+        "per_case_passes": per_case,
     }
 
 
-async def run_all(cases: list[dict], complete: Complete, delay_s: float = 0.0) -> dict:
+async def run_all(cases: list[dict], complete: Complete, delay_s: float = 0.0, repeat: int = 1) -> dict:
     rows = []
-    for c in cases:
-        rows.append(await run_case(c, complete))
-        await asyncio.sleep(delay_s)
+    for _ in range(repeat):
+        for c in cases:
+            rows.append(await run_case(c, complete))
+            await asyncio.sleep(delay_s)
     return {"summary": summarize(rows), "rows": rows}
 
 
@@ -107,6 +128,7 @@ def main() -> None:
     ap.add_argument("--model", required=True)
     ap.add_argument("--key-env", default="CUE_API_KEY")
     ap.add_argument("--delay", type=float, default=0.0, help="seconds between cases (use ~8 on a free-tier key)")
+    ap.add_argument("--repeat", type=int, default=1, help="run every case this many times (single runs are noisy)")
     ap.add_argument("--out")
     a = ap.parse_args()
     key = os.environ.get(a.key_env) or None
@@ -114,7 +136,7 @@ def main() -> None:
     async def complete(messages: list[dict]) -> str:
         return await client.complete(a.base_url, key, a.model, messages, json_mode=True, max_tokens=900, temperature=0.2)
 
-    result = asyncio.run(run_all(load_cases(), complete, a.delay))
+    result = asyncio.run(run_all(load_cases(), complete, a.delay, a.repeat))
     print(json.dumps(result["summary"], indent=2))
     for r in result["rows"]:
         print(r)

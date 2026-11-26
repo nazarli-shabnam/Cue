@@ -61,3 +61,33 @@ def test_a_model_error_is_recorded_not_raised():
     row = asyncio.run(pe.run_case(pe.load_cases()[0], complete))
     assert row["error"].startswith("Rate limited") and not row["valid"] and not row["gold"]
     assert pe.summarize([row])["errors"] == 1
+
+
+def test_a_transient_server_error_is_retried_once(monkeypatch):
+    from cue_sidecar.brain.client import LLMError
+
+    async def no_sleep(_):
+        pass
+
+    monkeypatch.setattr(pe.asyncio, "sleep", no_sleep)
+    calls = []
+
+    async def complete(m):
+        calls.append(1)
+        if len(calls) == 1:
+            raise LLMError("The model service returned an error (503)")
+        return json.dumps(PLAN)
+
+    row = asyncio.run(pe.run_case(case("notepad-save"), complete))
+    assert row["valid"] and "error" not in row and len(calls) == 2
+
+
+def test_repeat_aggregates_passes_per_case():
+    outcomes = iter([json.dumps(PLAN), "nope", "nope", json.dumps(PLAN)] * 3)
+
+    async def complete(m):
+        return next(outcomes)
+
+    cases = [case("notepad-save")]
+    res = asyncio.run(pe.run_all(cases, complete, 0.0, repeat=2))
+    assert res["summary"]["runs"] == 2 and res["summary"]["per_case_passes"]["notepad-save"].endswith("/2")
