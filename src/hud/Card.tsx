@@ -118,6 +118,18 @@ export function Card({ s }: { s: HudState }) {
           </p>
         )}
 
+        {question && !pending && !error && bullets.length > 0 && (
+          <button
+            type="button"
+            tabIndex={-1}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => act("plan_from_answer")}
+            className="mt-1 rounded-md bg-white/10 px-2 py-0.5 text-[12px] text-white/90 hover:bg-white/20"
+          >
+            Walk me through it
+          </button>
+        )}
+
         {!question && !typing && <p className="text-[13px] text-white/45">Waiting for a question…</p>}
       </div>
     </div>

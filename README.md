@@ -52,6 +52,9 @@ powershell -File protocol\gen.ps1 -Check                                   # fai
 ```
 Debug builds run the sidecar from `ml-sidecar\.venv`; a `cue-sidecar\cue-sidecar.exe` next to `cue.exe` takes precedence. `CUE_SIDECAR_PROBE=<n>` (debug only) logs ping round-trip percentiles.
 
+### Walkthroughs
+Type `walk me through saving a file` (or `show me how to ...`, `guide me through ...`) in Quick Type while the app you need help with is in front, or press **Walk me through it** under any answer. Cue asks your model for up to 10 click and hotkey steps, then draws the ring step by step like any other tutorial. If a control cannot be found the pill offers **Re-plan**. The model is sent the app's name and the labels of its buttons and menus, never window titles, tab or file names, text fields or screenshots; for web browsers only the app name is sent. `verify\run-m11-checks.ps1` exercises the whole flow against a fake model server.
+
 ### Build the installer from a clean clone
 The grounding models are not in git (except the 2 MB icon ranker under `assets/icon-ranker/`). `models/` is filled by one command, which downloads CLIP, copies the ranker and exports the icon detector to ONNX in a throwaway CPU-torch environment (needs `uv`; skip it with `--skip-detector` if you only want the rest):
 ```powershell

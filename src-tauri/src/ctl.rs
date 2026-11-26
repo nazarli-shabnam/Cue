@@ -265,15 +265,19 @@ fn answer_toggle(app: &AppHandle) {
 
 pub(crate) const KEY_TARGET: &str = "Cue/llm-api-key";
 
-/// Ask the model. The key is read from Credential Manager here and travels only over the authenticated local socket.
-pub fn ask(app: &AppHandle, question: &str) {
-    let question = question.trim().to_string();
-    if question.is_empty() {
-        return;
-    }
-    let st = app.state::<AppState>();
-    let r = st.llm.lock().unwrap().resolve();
-    let (mut base_url, model) = (r.base_url.clone(), r.model.clone());
+/// Where model requests go: the resolved provider, model and key.
+pub struct LlmTarget {
+    pub base_url: String,
+    pub model: String,
+    pub key: Option<String>,
+    pub needs_key: bool,
+}
+
+/// The key is read from Credential Manager here and travels only over the authenticated local socket. Debug builds can override
+/// the address and key with `CUE_LLM_BASE_URL` / `CUE_API_KEY`.
+pub fn llm_target(app: &AppHandle) -> LlmTarget {
+    let r = app.state::<AppState>().llm.lock().unwrap().resolve();
+    let (mut base_url, model, needs_key) = (r.base_url.clone(), r.model.clone(), r.needs_key);
     let mut key = cred::get(KEY_TARGET);
     #[cfg(debug_assertions)]
     {
@@ -284,6 +288,17 @@ pub fn ask(app: &AppHandle, question: &str) {
             key = Some(k);
         }
     }
+    LlmTarget { base_url, model, key, needs_key }
+}
+
+/// Ask the model for a text answer.
+pub fn ask(app: &AppHandle, question: &str) {
+    let question = question.trim().to_string();
+    if question.is_empty() {
+        return;
+    }
+    let st = app.state::<AppState>();
+    let LlmTarget { base_url, model, key, needs_key } = llm_target(app);
     let transcript: Vec<serde_json::Value> = st
         .hud
         .lock()
@@ -301,7 +316,7 @@ pub fn ask(app: &AppHandle, question: &str) {
     {
         *ASK_AT.lock().unwrap() = Some((id, std::time::Instant::now()));
     }
-    if key.is_none() && r.needs_key && !crate::llm_presets::is_local(&base_url) {
+    if key.is_none() && needs_key && !crate::llm_presets::is_local(&base_url) {
         #[cfg(debug_assertions)]
         eprintln!("[cue] answer blocked: no API key");
         mutate(app, |s| {
@@ -410,6 +425,8 @@ pub fn hud_action(app: &AppHandle, name: &str) {
         "tutor_next" => crate::runner::navigate(app, true),
         "tutor_back" => crate::runner::navigate(app, false),
         "tutor_stop" => crate::runner::stop(app, Some("Tutorial stopped")),
+        "tutor_replan" => crate::planner::replan(app),
+        "plan_from_answer" => crate::planner::plan_from_card(app),
         _ => {}
     }
 }
@@ -431,12 +448,16 @@ pub fn quick_type_end(app: &AppHandle, submitted: Option<String>, restore: bool)
     let ended = mutate(app, |s| {
         s.end_quick_type(submitted.clone())
     });
+    let prev = if ended { app.state::<AppState>().prev_fg.swap(0, Ordering::Relaxed) } else { 0 };
     if ended && restore {
-        let prev = app.state::<AppState>().prev_fg.swap(0, Ordering::Relaxed);
         focus::activate(prev);
     }
     if ended && has_text {
-        ask(app, submitted.as_deref().unwrap_or_default());
+        let text = submitted.as_deref().unwrap_or_default();
+        match crate::planner::walkthrough_question(text) {
+            Some(q) => crate::planner::plan(app, &q, prev, None), // plan for the app that was in front when the question was typed
+            None => ask(app, text),
+        }
     }
 }
 

@@ -25,6 +25,17 @@ export function Pill({ s }: { s: HudState }) {
       )}
       {s.tutor ? (
         <>
+          {s.tutor.replan && (
+            <button
+              type="button"
+              tabIndex={-1}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => act("tutor_replan")}
+              className="shrink-0 rounded-md bg-white/10 px-2 py-0.5 text-[12px] text-white/90 hover:bg-white/20"
+            >
+              Re-plan
+            </button>
+          )}
           <IconButton label="Previous step" onClick={() => act("tutor_back")}>
             {Icons.back}
           </IconButton>

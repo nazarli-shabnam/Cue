@@ -9,7 +9,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetAncestor, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, WindowFromPoint, GA_ROOT,
+    EnumWindows, GetAncestor, GetForegroundWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, WindowFromPoint, GA_ROOT,
 };
 
 fn exe_name(h: HWND) -> Option<String> {
@@ -67,6 +67,29 @@ pub fn find_window(m: &WindowMatch) -> Option<isize> {
         let _ = EnumWindows(Some(visit), LPARAM(&mut s as *mut _ as isize));
     }
     (s.found != 0).then_some(s.found)
+}
+
+/// The top-level window that `raw` belongs to and its exe name; None when it is gone, has no exe, or is one of Cue's own windows.
+pub fn app_of(raw: isize) -> Option<(isize, String)> {
+    let h = HWND(raw as *mut c_void);
+    unsafe {
+        if raw == 0 || !IsWindow(Some(h)).as_bool() {
+            return None;
+        }
+        let root = GetAncestor(h, GA_ROOT);
+        let root = if root.0.is_null() { h } else { root };
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(root, Some(&mut pid));
+        if pid == std::process::id() {
+            return None;
+        }
+        exe_name(root).map(|n| (root.0 as isize, n))
+    }
+}
+
+/// The user's foreground app (Cue's own windows never count).
+pub fn foreground_app() -> Option<(isize, String)> {
+    app_of(unsafe { GetForegroundWindow() }.0 as isize)
 }
 
 /// Still a window we can point at: exists, visible and not minimised.

@@ -3,6 +3,7 @@ mod ground;
 mod hotkeys;
 mod hud;
 mod llm_presets;
+mod planner;
 mod runner;
 mod settings;
 mod sidecar;
@@ -315,6 +316,18 @@ pub fn run() {
                 }
                 if std::env::var_os("CUE_REMOVE_KEY").is_some() {
                     ctl::key_remove();
+                }
+            }
+            #[cfg(debug_assertions)]
+            if let Ok(spec) = std::env::var("CUE_AUTOPLAN") {
+                // live checks: `CUE_AUTOPLAN=<exe>|<question>` plans a walkthrough for that app once the sidecar is up
+                if let Some((exe, q)) = spec.split_once('|') {
+                    let (app, exe, q) = (handle.clone(), exe.to_string(), q.to_string());
+                    tauri::async_runtime::spawn(async move {
+                        tokio::time::sleep(Duration::from_secs(3)).await;
+                        let hwnd = win32::target::find_window(&tutor::WindowMatch { exe: Some(exe), title: None }).unwrap_or(0);
+                        planner::plan(&app, &q, hwnd, None);
+                    });
                 }
             }
             #[cfg(debug_assertions)]

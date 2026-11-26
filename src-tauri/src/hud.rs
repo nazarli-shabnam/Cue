@@ -98,6 +98,8 @@ pub struct TutorView {
     pub instruction: String,
     /// Feedback such as "Not quite, click inside the ring" or "Waiting for notepad.exe".
     pub status: Option<String>,
+    /// The step could not be found on screen: offer to plan the rest again.
+    pub replan: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -247,6 +249,11 @@ impl HudState {
         self.last_asked = Some(question.to_string());
         self.content = Content { question: Some(question.to_string()), pending: true, ..Content::default() };
         self.answer_id
+    }
+
+    /// Whether `id` is still the newest answer request (a plan that finishes late must not start over a newer question).
+    pub fn is_current_answer(&self, id: u64) -> bool {
+        id == self.answer_id
     }
 
     /// Streamed update for answer `id`; stale ids are ignored. Returns whether the card changed.

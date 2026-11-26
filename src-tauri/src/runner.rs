@@ -31,6 +31,8 @@ pub struct Active {
     status: Option<String>,
     /// Run-time lookup of the current step's `find` target.
     lookup: Lookup,
+    /// The question this tutorial was planned for (None for hand-written tutorials): what "Re-plan" asks again.
+    question: Option<String>,
 }
 
 /// Physical-pixel ring + step number, as the canvas draws it.
@@ -182,7 +184,8 @@ fn show(app: &AppHandle, a: &mut Active) {
             set_marker(app, None);
         }
     }
-    let view = Some(TutorView { step: step_no, total, instruction, status });
+    let replan = a.lookup.is_failed() && a.question.is_some();
+    let view = Some(TutorView { step: step_no, total, instruction, status, replan });
     ctl::mutate(app, |s| {
         if s.tutor == view {
             return false;
@@ -315,15 +318,29 @@ pub fn list(app: &AppHandle) -> (Vec<tutorials::Entry>, Vec<String>) {
 
 pub fn start(app: &AppHandle, id: &str) {
     let loaded = tutorials::load(&tutorials_dir(app), id);
-    start_loaded(app, loaded);
+    start_loaded(app, loaded, None);
 }
 
 /// Debug only: `CUE_TUTORIAL=<path>`.
 pub fn start_file(app: &AppHandle, path: &std::path::Path) {
-    start_loaded(app, tutorials::load_file(path));
+    start_loaded(app, tutorials::load_file(path), None);
 }
 
-fn start_loaded(app: &AppHandle, loaded: Result<crate::tutor::Tutorial, String>) {
+/// Run a tutorial the planner produced, replacing any running one.
+pub fn start_tutorial(app: &AppHandle, tutorial: crate::tutor::Tutorial, question: Option<String>) {
+    start_loaded(app, Ok(tutorial), question);
+}
+
+/// For "Re-plan": the question this tutorial answers and the instructions of the steps already completed.
+pub fn replan_info(app: &AppHandle) -> Option<(String, Vec<String>)> {
+    let st = app.state::<AppState>();
+    let g = st.tutor.lock().unwrap();
+    let a = g.as_ref()?;
+    let done = a.session.tutorial.steps[..a.session.index()].iter().map(|s| s.instruction.clone()).collect();
+    Some((a.question.clone()?, done))
+}
+
+fn start_loaded(app: &AppHandle, loaded: Result<crate::tutor::Tutorial, String>, question: Option<String>) {
     stop(app, None); // fully release the previous session's hooks first
     let tutorial = match loaded {
         Ok(t) => t,
@@ -340,7 +357,7 @@ fn start_loaded(app: &AppHandle, loaded: Result<crate::tutor::Tutorial, String>)
     let st = app.state::<AppState>();
     {
         let mut g = st.tutor.lock().unwrap();
-        let mut a = Active { session: Session::new(tutorial), hooks, tracker: ClickTracker::default(), waiting: false, last: None, hwnd: None, status: None, lookup: Lookup::default() };
+        let mut a = Active { session: Session::new(tutorial), hooks, tracker: ClickTracker::default(), waiting: false, last: None, hwnd: None, status: None, lookup: Lookup::default(), question };
         ctl::mutate(app, |s| {
             let changed = s.mode != Mode::Tutor;
             s.mode = Mode::Tutor;
