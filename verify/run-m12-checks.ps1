@@ -76,6 +76,9 @@ foreach ($d in $cfgOn, $cfgOff) { Remove-Item -Recurse -Force $d -ErrorAction Si
 try {
   Start-Process notepad.exe | Out-Null
   Start-Sleep -Seconds 3
+  # a terminal that stays in front would receive the injected click (and hide Notepad in the screenshots)
+  function Show-Notepad { [void](New-Object -ComObject WScript.Shell).AppActivate('Notepad'); Start-Sleep -Milliseconds 500 }
+  Show-Notepad
 
   # 1) companion off: no overlay windows
   $c = Start-Cue $cfgOff $null
@@ -114,6 +117,7 @@ try {
   ) } | ConvertTo-Json -Depth 8 | Set-Content -Encoding ASCII $tut
   $c = Start-Cue $cfgOn $tut
   Check 'step 1 found (UI Automation or text)' (Wait-Log "found 'File' via (uia|text)" 90) ([string]((Get-Content $log | Where-Object { $_ -match "found 'File'" }) | Select-Object -First 1))
+  Show-Notepad
   Start-Sleep -Milliseconds 1500
   [Dev]::Save((Join-Path $OutDir 'hover.png'))
   $m = [regex]::Match([string](Get-Content -Raw $log), "found 'File' via \w+ in \d+ ms rect=\[(\d+),(\d+),(\d+),(\d+)\]")
