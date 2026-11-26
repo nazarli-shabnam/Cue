@@ -197,7 +197,7 @@ mod tests {
         let (s, _) = Settings::parse(r#"{"llm":{"provider":"gemini"}}"#);
         let r = s.llm.resolve();
         assert_eq!(r.base_url, "https://generativelanguage.googleapis.com/v1beta/openai");
-        assert_eq!(r.model, "gemini-2.0-flash");
+        assert_eq!(r.model, "gemini-3.5-flash-lite");
         let (s, _) = Settings::parse(r#"{"llm":{"provider":"ollama"}}"#);
         let r = s.llm.resolve();
         assert_eq!(r.base_url, "http://localhost:11434/v1");
