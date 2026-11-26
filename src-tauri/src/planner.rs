@@ -61,6 +61,8 @@ pub fn shareable_controls(exe: &str, elements: &[Element]) -> Vec<Value> {
 /// What a re-plan adds: the steps the user already completed.
 pub struct Replan {
     pub done: Vec<String>,
+    /// The tutorial this makes was planned after an automatic re-plan, so it will not trigger another one.
+    pub auto_replanned: bool,
 }
 
 /// Plan a walkthrough for `question`. `prev` is the window that was in front when the question was typed (0 = whatever is in
@@ -103,7 +105,7 @@ pub fn plan(app: &AppHandle, question: &str, prev: isize, replan: Option<Replan>
             .ok()
             .and_then(Result::ok)
             .unwrap_or_default();
-        let done = replan.map(|r| r.done).unwrap_or_default();
+        let (done, auto_replanned) = replan.map(|r| (r.done, r.auto_replanned)).unwrap_or_default();
         let payload = json!({
             "question": question, "exe": exe, "controls": controls, "done": done,
             "base_url": target.base_url, "model": target.model, "key": target.key,
@@ -123,7 +125,7 @@ pub fn plan(app: &AppHandle, question: &str, prev: isize, replan: Option<Replan>
                 let line = format!("Walkthrough ready: {} ({} steps)", t.title, t.steps.len());
                 #[cfg(debug_assertions)]
                 eprintln!("[cue] plan ready: {} steps", t.steps.len());
-                crate::runner::start_tutorial(&app, t, Some(question));
+                crate::runner::start_tutorial(&app, t, Some(question), auto_replanned);
                 ctl::mutate(&app, |s| s.apply_answer(id, vec![line.clone()], None, true, None));
             }
             Err(e) => fail(&e),
@@ -142,7 +144,7 @@ pub fn plan_from_card(app: &AppHandle) {
 /// "Re-plan" on the pill: plan again from the visible controls, telling the model what is already done.
 pub fn replan(app: &AppHandle) {
     if let Some((question, done)) = crate::runner::replan_info(app) {
-        plan(app, &question, 0, Some(Replan { done }));
+        plan(app, &question, 0, Some(Replan { done, auto_replanned: false }));
     }
 }
 
