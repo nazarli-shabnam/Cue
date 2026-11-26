@@ -34,7 +34,7 @@ interface Pt {
 const FLY_MS = 420;
 const TRACE_MS = 700;
 const REST_OFFSET = 18; // css px right/below the real cursor, so the guide never covers what is being clicked
-const GUIDE = "#22c55e";
+const GUIDE = "#39ff14"; // neon green
 const DONE = "#ffffff"; // a step verified: a white flash, so it differs from the green guide
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const dpr = () => window.devicePixelRatio;
