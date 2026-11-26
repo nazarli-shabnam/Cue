@@ -126,15 +126,16 @@ fn ensure_ground(app: &AppHandle, a: &mut Active) {
         // The planner guesses the labels of controls that are not on screen yet: the first miss is retried once by itself.
         let parts = if should_auto_replan(a.lookup.is_failed(), a.question.is_some(), a.auto_replanned) {
             a.auto_replanned = true; // also stops a second trigger while the model is thinking
-            replan_parts(a)
+            // Only the tutorial's own window may be read: this runs without the user asking, so never whatever is in front now.
+            a.hwnd.as_ref().map(|(_, h)| *h).zip(replan_parts(a))
         } else {
             None
         };
         drop(g);
-        if let Some((question, done)) = parts {
+        if let Some((window, (question, done))) = parts {
             #[cfg(debug_assertions)]
             eprintln!("[cue] step target not found: re-planning once automatically");
-            crate::planner::plan(&app, &question, 0, Some(crate::planner::Replan { done, auto_replanned: true }));
+            crate::planner::plan(&app, &question, window, Some(crate::planner::Replan { done, auto_replanned: true }));
         }
     });
 }
