@@ -50,3 +50,14 @@ def test_garbage_gets_one_repair_then_fails():
 
     row = asyncio.run(pe.run_case(pe.load_cases()[0], complete))
     assert not row["valid"] and len(calls) == 2
+
+
+def test_a_model_error_is_recorded_not_raised():
+    from cue_sidecar.brain.client import LLMError
+
+    async def complete(m):
+        raise LLMError("Rate limited, try again shortly")
+
+    row = asyncio.run(pe.run_case(pe.load_cases()[0], complete))
+    assert row["error"].startswith("Rate limited") and not row["valid"] and not row["gold"]
+    assert pe.summarize([row])["errors"] == 1

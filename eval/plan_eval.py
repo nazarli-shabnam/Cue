@@ -53,9 +53,13 @@ async def run_case(case: dict, complete: Complete) -> dict:
     exe = planner.clean_exe(case["exe"])
     controls = planner.clean_controls([{"name": n, "role": r} for n, r in case["controls"]])
     messages = planner.build_messages(case["question"], exe, controls, [])
-    t0, plan, refused = time.perf_counter(), None, False
+    t0, plan, refused, row_error = time.perf_counter(), None, False, ""
     for _ in range(2):  # same budget as the sidecar: one repair retry
-        text = await complete(messages)
+        try:
+            text = await complete(messages)
+        except client.LLMError as e:  # e.g. a free-tier rate limit: record it, do not abort the whole run
+            row_error = str(e)
+            break
         try:
             plan = planner.parse_plan(text, exe)
             break
@@ -65,6 +69,8 @@ async def run_case(case: dict, complete: Complete) -> dict:
         except planner.PlanError as e:
             messages = planner.repair_messages(messages, text, str(e))
     row = {"id": case["id"], "ms": round((time.perf_counter() - t0) * 1000), "valid": plan is not None, "refused": refused}
+    if row_error:
+        row["error"] = row_error
     if plan:
         hit, total = in_list_rate(plan, case["controls"])
         row.update(steps=len(plan["steps"]), in_list=hit, clicks=total, gold=bool(case["gold"]) and gold_hit(plan, case["gold"]))
@@ -83,11 +89,15 @@ def summarize(rows: list[dict]) -> dict:
         "in_list": (sum(r.get("in_list", 0) for r in rows) / clicks) if clicks else 0.0,
         "p50_ms": sorted(r["ms"] for r in rows)[n // 2],
         "max_ms": max(r["ms"] for r in rows),
+        "errors": sum("error" in r for r in rows),
     }
 
 
-async def run_all(cases: list[dict], complete: Complete) -> dict:
-    rows = [await run_case(c, complete) for c in cases]
+async def run_all(cases: list[dict], complete: Complete, delay_s: float = 0.0) -> dict:
+    rows = []
+    for c in cases:
+        rows.append(await run_case(c, complete))
+        await asyncio.sleep(delay_s)
     return {"summary": summarize(rows), "rows": rows}
 
 
@@ -96,6 +106,7 @@ def main() -> None:
     ap.add_argument("--base-url", required=True)
     ap.add_argument("--model", required=True)
     ap.add_argument("--key-env", default="CUE_API_KEY")
+    ap.add_argument("--delay", type=float, default=0.0, help="seconds between cases (use ~8 on a free-tier key)")
     ap.add_argument("--out")
     a = ap.parse_args()
     key = os.environ.get(a.key_env) or None
@@ -103,7 +114,7 @@ def main() -> None:
     async def complete(messages: list[dict]) -> str:
         return await client.complete(a.base_url, key, a.model, messages, json_mode=True, max_tokens=900, temperature=0.2)
 
-    result = asyncio.run(run_all(load_cases(), complete))
+    result = asyncio.run(run_all(load_cases(), complete, a.delay))
     print(json.dumps(result["summary"], indent=2))
     for r in result["rows"]:
         print(r)
