@@ -68,7 +68,7 @@ async def run_case(case: dict, complete: Complete) -> dict:
     exe = planner.clean_exe(case["exe"])
     controls = planner.clean_controls([{"name": n, "role": r} for n, r in case["controls"]])
     messages = planner.build_messages(case["question"], exe, controls, [])
-    t0, plan, refused, row_error = time.perf_counter(), None, False, ""
+    t0, plan, refused, row_error, first_miss = time.perf_counter(), None, False, "", False
     for _ in range(2):  # same budget as the sidecar: one repair retry
         try:
             text = await _call(complete, messages)
@@ -82,8 +82,10 @@ async def run_case(case: dict, complete: Complete) -> dict:
             refused = True
             break
         except planner.PlanError as e:
+            first_miss = first_miss or isinstance(e, planner.UnseenFirstStep)
             messages = planner.repair_messages(messages, text, str(e))
-    row = {"id": case["id"], "ms": round((time.perf_counter() - t0) * 1000), "valid": plan is not None, "refused": refused}
+    row = {"id": case["id"], "ms": round((time.perf_counter() - t0) * 1000), "valid": plan is not None, "refused": refused,
+           "first_miss": first_miss, "repaired": first_miss and plan is not None}
     if row_error:
         row["error"] = row_error
     if plan:
@@ -109,6 +111,11 @@ def summarize(rows: list[dict]) -> dict:
         "p50_ms": sorted(r["ms"] for r in rows)[n // 2],
         "max_ms": max(r["ms"] for r in rows),
         "errors": sum("error" in r for r in rows),
+        # step 1 named a control we never sent (before any repair), and how many of those the one repair fixed
+        "first_step_miss": sum(r["first_miss"] for r in rows) / n,
+        "first_step_repaired": sum(r["repaired"] for r in rows),
+        # valid plans that missed a required step although step 1 was fine: the multi-step reasoning failures
+        "missed_steps": sum(r["valid"] and not r["gold"] and not r["first_miss"] for r in rows),
         "per_case_passes": per_case,
     }
 

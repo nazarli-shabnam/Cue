@@ -103,3 +103,15 @@ def test_an_unseen_first_click_is_scored_like_the_app_does_it():
 
     row = asyncio.run(pe.run_case(case("notepad-save"), complete))
     assert row["valid"] and row["gold"] and len(calls) == 2  # rejected once, repaired once
+
+
+def test_first_step_misses_and_repairs_are_counted():
+    bad = {"title": "t", "steps": [{"instruction": "x", "target": {"find": "Preferences"}, "expect": {"kind": "click"}}]}
+    replies = iter([json.dumps(bad), json.dumps(PLAN), json.dumps(PLAN)])
+
+    async def complete(m):
+        return next(replies)
+
+    res = asyncio.run(pe.run_all([case("notepad-save")], complete, 0.0, repeat=2))
+    s = res["summary"]
+    assert s["first_step_miss"] == 0.5 and s["first_step_repaired"] == 1 and s["missed_steps"] == 0
