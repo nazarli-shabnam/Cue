@@ -72,16 +72,19 @@ async def plan(session, payload: dict[str, Any]) -> dict[str, Any]:
     if not (question and exe and model and base_url.startswith(("http://", "https://"))):
         return {"ok": False, "error": "Invalid plan request"}
     done = [planner._one_line(d, planner.MAX_TEXT) for d in (payload.get("done") or [])[: planner.MAX_DONE] if str(d).strip()]
-    messages = planner.build_messages(question, exe, planner.clean_controls(payload.get("controls")), done)
+    controls = planner.clean_controls(payload.get("controls"))
+    messages = planner.build_messages(question, exe, controls, done)
     key = payload.get("key") or None
     for attempt in range(2):
         try:
             text = await complete(base_url, key, model, messages, json_mode=True, timeout_s=90, max_tokens=1500, temperature=0.2)
-            return {"ok": True, "tutorial": planner.parse_plan(text, exe)}
+            return {"ok": True, "tutorial": planner.parse_plan(text, exe, controls)}
         except planner.CannotHelp:
             return {"ok": False, "error": "Cue can't turn that into steps in this app"}
         except planner.PlanError as e:
             if attempt == 1:
+                if isinstance(e, planner.UnseenFirstStep):
+                    return {"ok": False, "error": "The model's first step is not a control on screen"}
                 return {"ok": False, "error": "The model's plan could not be used"}
             messages = planner.repair_messages(messages, text, str(e))
         except LLMError as e:

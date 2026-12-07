@@ -91,3 +91,15 @@ def test_repeat_aggregates_passes_per_case():
     cases = [case("notepad-save")]
     res = asyncio.run(pe.run_all(cases, complete, 0.0, repeat=2))
     assert res["summary"]["runs"] == 2 and res["summary"]["per_case_passes"]["notepad-save"].endswith("/2")
+
+
+def test_an_unseen_first_click_is_scored_like_the_app_does_it():
+    bad = {"title": "t", "steps": [{"instruction": "x", "target": {"find": "Preferences"}, "expect": {"kind": "click"}}]}
+    calls = []
+
+    async def complete(m):
+        calls.append(1)
+        return json.dumps(bad if len(calls) == 1 else PLAN)
+
+    row = asyncio.run(pe.run_case(case("notepad-save"), complete))
+    assert row["valid"] and row["gold"] and len(calls) == 2  # rejected once, repaired once

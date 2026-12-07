@@ -76,7 +76,7 @@ async def run_case(case: dict, complete: Complete) -> dict:
             row_error = str(e)
             break
         try:
-            plan = planner.parse_plan(text, exe)
+            plan = planner.parse_plan(text, exe, controls)
             break
         except planner.CannotHelp:
             refused = True
