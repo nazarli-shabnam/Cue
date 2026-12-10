@@ -1,5 +1,7 @@
 # Cue — Dual-Mode Stealth Copilot & Visual UI Tutor
 
+Read `AGENTS.md` first for how to test and verify a change before proposing it.
+
 ## Vision
 Lightweight Windows desktop AI assistant:
 1. **Stealth Copilot:** capture-invisible, non-focus-stealing HUD that transcribes live audio (mic = "Me", system loopback = "Remote") and gives instant answers/code.
@@ -37,7 +39,7 @@ Topology: `React <-(Tauri commands/events)-> Rust <-(WebSocket)-> Python sidecar
 - HUD state (`hud.rs`) is Rust-owned; the webview renders it. Hotkeys: only `Ctrl+Space` (show/hide the HUD; handled even while hidden, it is the way back) is bound by default; every other action is a HUD button (`ctl::hud_action`) and can optionally get a chord in settings.json (empty = unbound). Scroll/copy chords are claimed only while the card is open. No global `Esc`.
 
 ## Commands
-- Run: `pnpm install && pnpm tauri dev`. Typecheck: `pnpm typecheck`. Unit tests: `cd src-tauri && cargo test --lib`.
+- Run: `pnpm install && pnpm tauri dev`. How to test a change (unit tests, typecheck, which live check per area): see `AGENTS.md`.
 - Tutor checks (embedded debug build, starts cue itself): `pnpm exec vite build; cd src-tauri; cargo build --features tauri/custom-protocol`, then `powershell -STA -NoProfile -ExecutionPolicy Bypass -File verify\run-m2-checks.ps1`. Debug-only `CUE_TUTORIAL=<file>` starts a tutorial at launch.
 - Live checks (app running): `powershell -STA -NoProfile -ExecutionPolicy Bypass -File verify\run-m1-checks.ps1`. RAM: `verify\measure-ram.ps1`.
 - Debug-only: `CUE_UNPROTECTED=1` disables capture protection so screenshots can be taken.
@@ -48,7 +50,7 @@ Topology: `React <-(Tauri commands/events)-> Rust <-(WebSocket)-> Python sidecar
 
 ## Docs policy
 - Everything under `docs/` is gitignored: design docs, plans, `docs/results/` (test results), machine specs and budgets. Never commit it, and never put hardware specs, usernames or local paths in tracked files, commit messages or PR text.
-- Tracked docs are only `README.md` and this file. Results files (`*RESULTS.md`) are ignored by pattern.
+- Tracked docs are only `README.md`, `DEVELOPMENT.md` (setup, tutorials, eval; no machine specs), `AGENTS.md` (testing and contribution checks) and this file. Results files (`*RESULTS.md`) are ignored by pattern.
 - The repo will go public. Write every tracked file, commit and PR as if public: nothing a user wouldn't need (no machine specs, personal email, local paths, internal notes). Commits use the GitHub noreply email.
 
 - Grounding (M8c): the sidecar `ground` request (`cue_sidecar/grounding/`, base64 BMP/PNG + instruction -> normalized box) runs `eval/methods/hybrid.ground` (ranker + routing on; models from `CUE_MODELS_DIR`, else `models/`). Rust `win32/capture.rs` (PrintWindow) + `ground.rs` (maps the box to physical px; UIA first via `ground::find`). A tutorial step may use `target: {window, find: "File menu"}` instead of a `rect`; `runner.rs` looks it up off the tutor lock (`Ground` state, dropped if the step changed) and the ring follows a moved window. Packaging: `ml-sidecar\build.ps1` bundles the `eval` package + rapidocr and stages only the runtime weights (detector, CLIP int8 + tokenizer, ranker, ~370 MB) in `cue-sidecar\models` (`eval/paths.py` finds it when frozen; `CUE_MODELS_DIR` overrides); `run-m8c-checks.ps1 -Packaged` tests the bundle. Installer: `python -m eval.fetch_models` fills `models/` from a clean clone (the 2 MB ranker is tracked in `assets/icon-ranker/`), then `verify\build-installer.ps1` builds the per-user NSIS setup (`src-tauri/tauri.conf.json` bundles the sidecar, `licenses/` and `NOTICE`); third-party licence texts live in `licenses/`, update them with the bundle. Debug-only `CUE_GROUND_PROBE=<exe>|<instruction>`, `CUE_GROUND_SKIP_UIA=1`. Live checks: `verify\run-m8c-checks.ps1`, `verify\run-m8c-tutor-checks.ps1` (open their own Notepad, refuse if one is running). The live sidecar drops an unrouted ranker guess whose top-1/top-2 margin is below `text_rank_margin=0.01` (grounding/handlers.py; that pick was right 12% of the time on wc-bench), so a missing control is reported as not found; other rules can still box a missing label. The visual fallback is reliable on labelled text and on rule-backed controls only; glyph-only buttons it often misses (Settings gear, Minimize), so prefer UIA-named or labelled `find` targets.
