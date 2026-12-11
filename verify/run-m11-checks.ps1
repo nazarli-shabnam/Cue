@@ -1,7 +1,8 @@
 # M11 live check: "plan a walkthrough" against a fake model server (no real key). Notepad is in front; cue asks the sidecar's
 # `plan` request, the fake server answers with a canned 3-step plan, the runner starts it and step 1 is found by UI Automation.
 # Also checks what was sent to the model (app name and control labels, never the window title or tab names) and that an
-# unreachable model service produces an error, not a crash.
+# unreachable model service produces an error, not a crash, and that a first plan naming a missing control is re-planned once by
+# itself (no click on the pill; debug-only CUE_GROUND_MISS forces the miss, since the visual fallback guesses a box for any label): two model requests, then the second plan's step 1 is found.
 #   powershell -STA -NoProfile -ExecutionPolicy Bypass -File verify\run-m11-checks.ps1
 # Needs the embedded debug build:  pnpm exec vite build; cd src-tauri; cargo build --features tauri/custom-protocol
 # `CUE_AUTOPLAN=<exe>|<question>` names the app, so the check does not depend on which window is in front.
@@ -32,9 +33,9 @@ Remove-Item $bodies -ErrorAction SilentlyContinue
 function Run-Cue($baseUrl, $seconds, $pattern) {
   $log = Join-Path $OutDir 'cue.log'; Remove-Item $log -ErrorAction SilentlyContinue
   $cfg = Join-Path $OutDir 'config'; Remove-Item -Recurse -Force $cfg -ErrorAction SilentlyContinue
-  $env:CUE_AUTOPLAN = 'notepad.exe|walk me through saving a file'; $env:CUE_LLM_BASE_URL = $baseUrl; $env:CUE_API_KEY = 'sk-good-test-key'; $env:CUE_CONFIG_DIR = $cfg
+  $env:CUE_AUTOPLAN = 'notepad.exe|walk me through saving a file'; $env:CUE_LLM_BASE_URL = $baseUrl; $env:CUE_API_KEY = 'sk-good-test-key'; $env:CUE_CONFIG_DIR = $cfg; $env:CUE_GROUND_MISS = 'Zq Nonexistent'
   $cue = Start-Process -FilePath $Exe -PassThru -RedirectStandardError $log -RedirectStandardOutput (Join-Path $OutDir 'out.log') -WindowStyle Hidden
-  Remove-Item Env:CUE_AUTOPLAN, Env:CUE_LLM_BASE_URL, Env:CUE_API_KEY, Env:CUE_CONFIG_DIR
+  Remove-Item Env:CUE_AUTOPLAN, Env:CUE_LLM_BASE_URL, Env:CUE_API_KEY, Env:CUE_CONFIG_DIR, Env:CUE_GROUND_MISS
   $t = ''
   try {
     $end = (Get-Date).AddSeconds($seconds)
@@ -69,6 +70,23 @@ try {
   Check 'one model request was made' (@($sent -split "`n" | Where-Object { $_.Trim() }).Count -eq 1)
   Check 'the app name and control labels were sent' ($sent -match 'notepad\.exe' -and $sent -match '"name\\": \\"File\\"')
   Check 'no window title or tab name was sent' (-not ($sent -match 'Untitled'))
+
+  # Automatic re-plan: the first plan's step 1 names a control that does not exist; the second plan is the good one.
+  try { $srv.Kill(); [void]$srv.WaitForExit(3000) } catch {}
+  $badPlan = @{ title = 'Save a file'; steps = @(
+    @{ instruction = 'Open the Zq menu'; target = @{ find = 'Zq Nonexistent Menu'; }; expect = @{ kind = 'click' } }) }
+  (ConvertTo-Json -InputObject @(($badPlan | ConvertTo-Json -Depth 8 -Compress), ($plan | ConvertTo-Json -Depth 8 -Compress)) -Compress) | Set-Content -Encoding UTF8 $replies
+  Remove-Item $bodies -ErrorAction SilentlyContinue
+  $env:FAKE_LLM_REPLIES = $replies; $env:FAKE_LLM_BODIES = $bodies
+  $srv = [Diagnostics.Process]::Start($psi)
+  Remove-Item Env:FAKE_LLM_REPLIES, Env:FAKE_LLM_BODIES
+  $port = ($srv.StandardOutput.ReadLine() | ConvertFrom-Json).port
+  $a = Run-Cue "http://127.0.0.1:$port/v1" 120 "found 'File' via"
+  $sent = if (Test-Path $bodies) { Get-Content -Raw $bodies } else { '' }
+  Set-Content -Encoding UTF8 (Join-Path $OutDir 'replan.log') $a.Log
+  Check 'a missing control triggers one automatic re-plan' ($a.Log -match 're-planning once automatically')
+  Check 'the second plan started and its step 1 was found' ($a.Log -match "found 'File' via")
+  Check 'exactly two model requests (no re-plan loop)' (@($sent -split "`n" | Where-Object { $_.Trim() }).Count -eq 2)
 
   $dead = Run-Cue 'http://127.0.0.1:9/v1' 25 'plan failed'
   Check 'an unreachable model gives an error, not a crash' ($dead.Log -match 'plan failed' -and $dead.Alive) ($dead.Log -split "`n" | Where-Object { $_ -match 'plan failed' } | Select-Object -First 1)

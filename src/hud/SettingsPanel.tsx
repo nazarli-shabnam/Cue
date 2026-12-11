@@ -11,7 +11,7 @@ const button =
   "rounded-lg bg-white/10 px-3 py-1.5 text-[12px] font-medium text-white/90 hover:bg-white/20 disabled:opacity-40";
 
 /** Provider + API key. Picking a provider is enough: the address and a default model come from Rust. */
-export function SettingsPanel() {
+export function SettingsPanel({ companion }: { companion: boolean }) {
   const [v, setV] = useState<LlmView | null>(null);
   const [provider, setProvider] = useState("");
   const [model, setModel] = useState("");
@@ -130,6 +130,25 @@ export function SettingsPanel() {
             ))}
           </div>
         )}
+      </div>
+
+      <div className="flex items-center gap-3 text-[12px] text-white/60">
+        <span className="flex-1">
+          Cursor companion
+          <span className="block text-[11px] text-white/40">A small guide beside your cursor that shows where to click. Hide or show the panel with Ctrl+Space.</span>
+        </span>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={companion}
+          aria-label="Cursor companion"
+          tabIndex={-1}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => act("companion_toggle")}
+          className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${companion ? "bg-indigo-400" : "bg-white/20"}`}
+        >
+          <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all ${companion ? "left-[18px]" : "left-0.5"}`} />
+        </button>
       </div>
 
       <p className="m-0 text-[11px] leading-snug text-white/45">

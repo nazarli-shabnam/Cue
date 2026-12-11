@@ -10,7 +10,7 @@ use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowDisplayAffinity, GetWindowLongPtrW, SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos,
     ShowWindow, GWL_EXSTYLE, HWND_TOPMOST, MA_NOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SW_SHOWNOACTIVATE, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_DISPLAYCHANGE, WM_DPICHANGED,
+    SWP_ASYNCWINDOWPOS, SWP_NOSIZE, SWP_NOZORDER, SW_SHOWNOACTIVATE, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_DISPLAYCHANGE, WM_DPICHANGED,
     WM_MOUSEACTIVATE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
 
@@ -131,6 +131,14 @@ pub fn read(hwnd: HWND) -> Result<State, String> {
             noactivate: ex & WS_EX_NOACTIVATE.0 != 0,
             toolwindow: ex & WS_EX_TOOLWINDOW.0 != 0,
         })
+    }
+}
+
+/// Move a window's top-left to a physical-pixel point without activating, resizing or re-stacking it. Asynchronous, so the
+/// caller never waits on the window's thread (the companion follows the cursor from its own thread).
+pub fn move_to(hwnd: HWND, x: i32, y: i32) {
+    unsafe {
+        let _ = SetWindowPos(hwnd, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
     }
 }
 

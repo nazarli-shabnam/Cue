@@ -13,6 +13,7 @@ export default defineConfig({
       input: {
         hud: resolve(__dirname, "hud.html"),
         canvas: resolve(__dirname, "canvas.html"),
+        companion: resolve(__dirname, "companion.html"),
       },
     },
   },

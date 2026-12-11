@@ -31,7 +31,7 @@ export function Card({ s }: { s: HudState }) {
     if (typing) input.current?.focus();
   }, [typing]);
 
-  if (s.phase === "settings") return <SettingsPanel />;
+  if (s.phase === "settings") return <SettingsPanel companion={s.companion} />;
 
   return (
     <div className="cue-in flex max-h-[340px] flex-col rounded-2xl border border-white/10 bg-[rgba(14,14,20,0.93)]">

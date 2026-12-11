@@ -169,3 +169,50 @@ def test_steps_are_clamped_and_exe_is_sanitised():
 def test_unusable_replies_are_rejected_with_a_specific_reason(text, needle):
     with pytest.raises(planner.PlanError, match=needle):
         planner.parse_plan(text, "x.exe")
+
+
+# ---- first-step validation ----
+def _plan_text(first):
+    return json.dumps({"title": "t", "steps": [first, {"instruction": "Press Ctrl+S", "expect": {"kind": "hotkey", "keys": "Ctrl+S"}}]})
+
+
+def _click(find):
+    return {"instruction": f"Click {find}", "target": {"find": find}, "expect": {"kind": "click"}}
+
+
+VISIBLE = [("File", "MenuItem"), ("Edit", "MenuItem")]
+
+
+@pytest.mark.parametrize("first", [_click("File"), _click("file"), _click("File menu"),
+                                   {"instruction": "Press Ctrl+S", "expect": {"kind": "hotkey", "keys": "Ctrl+S"}}])
+def test_a_first_step_on_screen_or_a_hotkey_passes(first):
+    assert planner.parse_plan(_plan_text(first), "x.exe", VISIBLE)["steps"]
+
+
+def test_an_unseen_first_click_is_rejected_with_the_visible_labels():
+    with pytest.raises(planner.UnseenFirstStep, match="'Settings'.*File; Edit"):
+        planner.parse_plan(_plan_text(_click("Settings")), "x.exe", VISIBLE)
+
+
+def test_the_check_is_skipped_without_a_control_list_and_for_later_steps():
+    assert planner.parse_plan(_plan_text(_click("Settings")), "x.exe", [])
+    assert planner.parse_plan(_plan_text(_click("File")), "x.exe", VISIBLE)  # step 2 (hotkey) is never checked
+    two = json.dumps({"title": "t", "steps": [_click("File"), _click("Word wrap")]})
+    assert len(planner.parse_plan(two, "x.exe", VISIBLE)["steps"]) == 2  # a later click may name a control not open yet
+
+
+async def test_an_unseen_first_step_is_repaired_once(url):
+    llm = await make_llm([_plan_text(_click("Settings")), json.dumps(GOOD)])
+    ws = await authed(url)
+    m = await plan(ws, llm)
+    assert m["payload"]["ok"] is True and len(llm.requests) == 2
+    assert "'Settings' is not in it" in llm.requests[1]["body"]["messages"][-1]["content"]
+    await llm.close()
+
+
+async def test_a_first_step_still_unseen_after_the_repair_is_a_specific_error(url):
+    llm = await make_llm([_plan_text(_click("Settings"))])
+    ws = await authed(url)
+    m = await plan(ws, llm)
+    assert m["payload"] == {"ok": False, "error": "The model's first step is not a control on screen"} and len(llm.requests) == 2
+    await llm.close()

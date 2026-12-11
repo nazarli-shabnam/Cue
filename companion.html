@@ -1,0 +1,25 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <title>Cue Companion</title>
+    <style>
+      html, body { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; pointer-events: none; }
+      svg { position: fixed; inset: 0; width: 100%; height: 100%; }
+      /* static on purpose: any animation here makes the browser repaint this window continuously, even while it sits still */
+    </style>
+  </head>
+  <body>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+      <defs>
+        <radialGradient id="orb" cx="35%" cy="30%" r="80%">
+          <stop offset="0" stop-color="#eaffe0" />
+          <stop offset="0.45" stop-color="#39ff14" />
+          <stop offset="1" stop-color="#00d400" />
+        </radialGradient>
+      </defs>
+      <circle cx="16" cy="16" r="9" fill="#39ff14" opacity="0.4" />
+      <circle cx="16" cy="16" r="5" fill="url(#orb)" stroke="#fff" stroke-opacity="0.9" stroke-width="1" />
+    </svg>
+  </body>
+</html>

@@ -41,6 +41,7 @@ export interface HudState {
   warning: string | null;
   toast: string | null;
   tutor: TutorView | null;
+  companion: boolean;
 }
 
 /** Settings panel data (Rust `llm_get`). The API key itself never reaches the webview. */

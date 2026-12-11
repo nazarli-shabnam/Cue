@@ -26,7 +26,8 @@ def _engine(img: Image.Image, instruction: str):
     """Production configuration: trained ranker + glyph routing (the 51.2% window-crop benchmark setup). Tests replace this."""
     from eval.methods import hybrid
 
-    box, ms, rule = hybrid.ground(img, instruction, ranker_on=True, route_on=True)
+    # text_rank_margin: a live tutorial prefers "not found" (the planner can retry) to a ring on the wrong control (benchmark: 83% fewer wrong boxes, -2.4 points)
+    box, ms, rule = hybrid.ground(img, instruction, ranker_on=True, route_on=True, text_rank_margin=0.01)
     return box, ms, rule
 
 

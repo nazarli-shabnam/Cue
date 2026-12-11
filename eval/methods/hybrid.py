@@ -8,6 +8,8 @@
 With CUE_HYBRID_RANKER=1 and CUE_HYBRID_ROUTE=1, instructions that name a glyph (`route() == "icon"`) skip OCR: detector, the OCR-free
 rules (window control, toolbar) and the ranker answer when its top-1/top-2 margin is >= CUE_RANK_MARGIN; otherwise OCR runs and the
 steps above apply, so a wrong route costs time, not accuracy.
+On the unrouted ranker path a pick whose top-1/top-2 margin is below `text_rank_margin` (env CUE_TEXT_RANK_MARGIN, default 0 = always guess) is
+dropped: on the window-crop benchmark that pick is right 12% of the time and still returns a box when the label is not on screen.
 Env: CUE_HYBRID_TEXT_MIN (default 0.8). Per-rule coverage and stage timings are reported by `extra()`.
 """
 from __future__ import annotations
@@ -26,6 +28,7 @@ from .uia import MIN_SCORE, score
 _fired: dict[str, list[bool]] = defaultdict(list)
 _ocr_ms: list[float] = []
 _det_ms: list[float] = []
+_ranker_margins: list[tuple[float, bool]] = []  # eval only: (top-1/top-2 margin, was the pick right) on the unrouted ranker path
 
 
 def _best_text(lines, instruction):
@@ -108,7 +111,7 @@ def _icon_route(img, instruction, truth, text_min, t0) -> tuple[Box | None, floa
 
 
 def ground(img: Image.Image, instruction: str, truth: Box | None = None, *, ranker_on: bool | None = None,
-           route_on: bool | None = None, clip_on: bool | None = None) -> tuple[Box | None, float, str]:
+           route_on: bool | None = None, clip_on: bool | None = None, text_rank_margin: float | None = None) -> tuple[Box | None, float, str]:
     """Locate the control named by `instruction` in an in-memory screenshot: (normalized box or None, ms, rule that fired).
     Flags default to the CUE_HYBRID_* env switches (eval); a live caller passes them explicitly. `truth` only feeds eval stats."""
     use_ranker = ranker_on if ranker_on is not None else os.environ.get("CUE_HYBRID_RANKER") == "1"
@@ -134,8 +137,12 @@ def ground(img: Image.Image, instruction: str, truth: Box | None = None, *, rank
     pick = rules.choose(instruction, cands, lines, img.size)
     box, rule = (pick.box, pick.rule) if pick else (None, "none")
     if box is None and use_clip:
-        box, _ = _clip_pick(img, cands, instruction, ranker.rank if use_ranker else clip.rank)
+        box, conf = _clip_pick(img, cands, instruction, ranker.rank if use_ranker else clip.rank)
         rule = "ranker" if use_ranker else "clip"
+        if truth is not None:
+            _ranker_margins.append((conf, box is not None and point_in_box(center(box), truth)))
+        if box is not None and conf < (text_rank_margin if text_rank_margin is not None else float(os.environ.get("CUE_TEXT_RANK_MARGIN", "0"))):
+            box, rule = None, "none"  # a guess is worse than "not found": a miss lets the planner try again
     if box is None and tbox is not None and s >= MIN_SCORE:
         box, rule = tbox, "weak_text"
     _hit(rule, box, truth, ocr_ms=(t1 - t0) * 1000, det_ms=(t2 - t1) * 1000)

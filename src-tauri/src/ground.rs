@@ -67,6 +67,11 @@ pub async fn find(sidecar: &Handle, raw: isize, query: &str) -> Result<Option<Hi
     if let Some(rect) = uia {
         return Ok(Some(Hit { rect, stage: "uia".into(), ms: t.elapsed().as_millis() as u64 }));
     }
+    // Live checks: the visual fallback guesses a box even for a control that does not exist, so a miss has to be forced.
+    #[cfg(debug_assertions)]
+    if std::env::var("CUE_GROUND_MISS").is_ok_and(|m| !m.is_empty() && query.contains(&m)) {
+        return Ok(None);
+    }
     locate(sidecar, raw, &instruction).await
 }
 

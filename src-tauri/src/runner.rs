@@ -33,16 +33,21 @@ pub struct Active {
     lookup: Lookup,
     /// The question this tutorial was planned for (None for hand-written tutorials): what "Re-plan" asks again.
     question: Option<String>,
+    /// An automatic re-plan was already made for this tutorial (or is running): a second failure waits for the user's "Re-plan".
+    auto_replanned: bool,
 }
 
 /// Physical-pixel ring + step number, as the canvas draws it.
-#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, PartialEq)]
 struct Marker {
     x: i32,
     y: i32,
     w: i32,
     h: i32,
     step: usize,
+    total: usize,
+    /// Shown in the companion's bubble next to the target.
+    instruction: String,
 }
 
 /// Latest marker, re-sent when a canvas finishes loading (it may be created after the first emit).
@@ -118,11 +123,30 @@ fn ensure_ground(app: &AppHandle, a: &mut Active) {
         }
         a.last = None;
         show(&app, a);
+        // The planner guesses the labels of controls that are not on screen yet: the first miss is retried once by itself.
+        let parts = if should_auto_replan(a.lookup.is_failed(), a.question.is_some(), a.auto_replanned) {
+            a.auto_replanned = true; // also stops a second trigger while the model is thinking
+            // Only the tutorial's own window may be read: this runs without the user asking, so never whatever is in front now.
+            a.hwnd.as_ref().map(|(_, h)| *h).zip(replan_parts(a))
+        } else {
+            None
+        };
+        drop(g);
+        if let Some((window, (question, done))) = parts {
+            #[cfg(debug_assertions)]
+            eprintln!("[cue] step target not found: re-planning once automatically");
+            crate::planner::plan(&app, &question, window, Some(crate::planner::Replan { done, auto_replanned: true }));
+        }
     });
 }
 
+/// Pure rule: re-plan by itself only for a planned tutorial whose lookup failed, and only once.
+fn should_auto_replan(lookup_failed: bool, planned: bool, already: bool) -> bool {
+    lookup_failed && planned && !already
+}
+
 fn set_marker(app: &AppHandle, m: Option<Marker>) {
-    *MARKER.lock().unwrap() = m;
+    *MARKER.lock().unwrap() = m.clone();
     match m {
         Some(m) => {
             let _ = app.emit("render-target", m);
@@ -144,7 +168,7 @@ fn set_marker(app: &AppHandle, m: Option<Marker>) {
 
 /// Canvas finished loading: give it the current ring.
 pub fn resend_marker(app: &AppHandle) {
-    let m = *MARKER.lock().unwrap();
+    let m = MARKER.lock().unwrap().clone();
     if let Some(m) = m {
         let _ = app.emit("render-target", m);
     }
@@ -165,7 +189,7 @@ fn show(app: &AppHandle, a: &mut Active) {
             a.waiting = false;
             if a.last != Some(r) {
                 a.last = Some(r);
-                set_marker(app, Some(Marker { x: r.x, y: r.y, w: r.w, h: r.h, step: step_no }));
+                set_marker(app, Some(Marker { x: r.x, y: r.y, w: r.w, h: r.h, step: step_no, total, instruction: instruction.clone() }));
             }
         }
         Some(Resolved::Waiting(line)) => {
@@ -225,7 +249,8 @@ fn click_inside(step: &Step, cache: &mut Option<(WindowMatch, isize)>, lookup: &
 
 /// True when the tutorial just finished.
 fn advance(app: &AppHandle, a: &mut Active) -> bool {
-    if let Some(m) = *MARKER.lock().unwrap() {
+    let marker = MARKER.lock().unwrap().clone();
+    if let Some(m) = marker {
         let _ = app.emit("step-verified", m);
     }
     if a.session.advance() {
@@ -318,29 +343,32 @@ pub fn list(app: &AppHandle) -> (Vec<tutorials::Entry>, Vec<String>) {
 
 pub fn start(app: &AppHandle, id: &str) {
     let loaded = tutorials::load(&tutorials_dir(app), id);
-    start_loaded(app, loaded, None);
+    start_loaded(app, loaded, None, false);
 }
 
 /// Debug only: `CUE_TUTORIAL=<path>`.
 pub fn start_file(app: &AppHandle, path: &std::path::Path) {
-    start_loaded(app, tutorials::load_file(path), None);
+    start_loaded(app, tutorials::load_file(path), None, false);
 }
 
 /// Run a tutorial the planner produced, replacing any running one.
-pub fn start_tutorial(app: &AppHandle, tutorial: crate::tutor::Tutorial, question: Option<String>) {
-    start_loaded(app, Ok(tutorial), question);
+pub fn start_tutorial(app: &AppHandle, tutorial: crate::tutor::Tutorial, question: Option<String>, auto_replanned: bool) {
+    start_loaded(app, Ok(tutorial), question, auto_replanned);
 }
 
 /// For "Re-plan": the question this tutorial answers and the instructions of the steps already completed.
 pub fn replan_info(app: &AppHandle) -> Option<(String, Vec<String>)> {
     let st = app.state::<AppState>();
     let g = st.tutor.lock().unwrap();
-    let a = g.as_ref()?;
+    replan_parts(g.as_ref()?)
+}
+
+fn replan_parts(a: &Active) -> Option<(String, Vec<String>)> {
     let done = a.session.tutorial.steps[..a.session.index()].iter().map(|s| s.instruction.clone()).collect();
     Some((a.question.clone()?, done))
 }
 
-fn start_loaded(app: &AppHandle, loaded: Result<crate::tutor::Tutorial, String>, question: Option<String>) {
+fn start_loaded(app: &AppHandle, loaded: Result<crate::tutor::Tutorial, String>, question: Option<String>, auto_replanned: bool) {
     stop(app, None); // fully release the previous session's hooks first
     let tutorial = match loaded {
         Ok(t) => t,
@@ -357,7 +385,7 @@ fn start_loaded(app: &AppHandle, loaded: Result<crate::tutor::Tutorial, String>,
     let st = app.state::<AppState>();
     {
         let mut g = st.tutor.lock().unwrap();
-        let mut a = Active { session: Session::new(tutorial), hooks, tracker: ClickTracker::default(), waiting: false, last: None, hwnd: None, status: None, lookup: Lookup::default(), question };
+        let mut a = Active { session: Session::new(tutorial), hooks, tracker: ClickTracker::default(), waiting: false, last: None, hwnd: None, status: None, lookup: Lookup::default(), question, auto_replanned };
         ctl::mutate(app, |s| {
             let changed = s.mode != Mode::Tutor;
             s.mode = Mode::Tutor;
@@ -405,5 +433,18 @@ pub fn navigate(app: &AppHandle, forward: bool) {
     };
     if finished {
         stop(app, Some("Tutorial complete"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_auto_replan;
+
+    #[test]
+    fn auto_replan_only_for_a_planned_tutorial_whose_lookup_failed_and_only_once() {
+        assert!(should_auto_replan(true, true, false));
+        assert!(!should_auto_replan(false, true, false), "lookup has not failed");
+        assert!(!should_auto_replan(true, false, false), "hand-written tutorial has no question to ask again");
+        assert!(!should_auto_replan(true, true, true), "already used once: the pill takes over");
     }
 }

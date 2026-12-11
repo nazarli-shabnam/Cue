@@ -1,7 +1,7 @@
 //! Controller: applies HUD actions to the state machine, then syncs windows, hotkeys and the webview.
 //! Every state change goes through `mutate`; side effects live only in `sync`.
 use crate::hotkeys::{Action, Keymap};
-use crate::hud::{HudState, Listen, Mode, Phase, Who};
+use crate::hud::{HudState, Listen, Phase, Who};
 use crate::settings::{Llm, Settings};
 use std::path::PathBuf;
 use crate::win32::{cred, focus};
@@ -24,6 +24,8 @@ pub struct AppState {
     /// Last card height reported by the webview, logical px.
     pub card_height: Mutex<f64>,
     pub visible: AtomicBool,
+    /// Cursor companion on/off (starts from settings.json, switched from the settings panel or the tray).
+    pub companion: AtomicBool,
     /// Running tutorial, if any (see runner.rs).
     pub tutor: Mutex<Option<crate::runner::Active>>,
     /// Set while the Python sidecar is down (see sidecar.rs).
@@ -35,6 +37,7 @@ impl AppState {
         Self {
             hud: Mutex::new(hud),
             llm: Mutex::new(settings.llm.clone()),
+            companion: AtomicBool::new(settings.companion),
             config_dir,
             settings,
             settings_warning,
@@ -81,16 +84,7 @@ fn sync(app: &AppHandle, old: &HudState, new: &HudState) {
         refresh_warning(app);
     }
     if old.mode != new.mode {
-        let a = app.clone();
-        let tutor = new.mode == Mode::Tutor;
-        // never build/destroy windows from the main thread (deadlock on Windows)
-        tauri::async_runtime::spawn(async move {
-            if tutor {
-                let _ = windows::show_canvas(a).await;
-            } else {
-                windows::hide_canvas(&a);
-            }
-        });
+        windows::sync_canvas(app);
     }
     let _ = app.emit_to("hud", "hud-state", new);
 }
@@ -230,6 +224,7 @@ pub fn dispatch(app: &AppHandle, action: Action) {
         Action::TutorNext => return crate::runner::navigate(app, true),
         Action::TutorBack => return crate::runner::navigate(app, false),
         Action::TutorStop => return crate::runner::stop(app, Some("Tutorial stopped")),
+        Action::HudToggle => return toggle_visible(app), // must work while hidden: it is how the HUD comes back
         _ => {}
     }
     if !visible(app) {
@@ -245,7 +240,7 @@ pub fn dispatch(app: &AppHandle, action: Action) {
         Action::ScrollDown => scroll(app, 1),
         Action::CopyCode => copy_code(app),
         Action::ListenToggle => listen_toggle(app),
-        Action::TutorNext | Action::TutorBack | Action::TutorStop => {}
+        Action::TutorNext | Action::TutorBack | Action::TutorStop | Action::HudToggle => {}
     }
 }
 
@@ -413,6 +408,7 @@ pub fn hud_action(app: &AppHandle, name: &str) {
             mutate(app, |s| s.toggle_mode());
         }
         "settings" => settings_toggle(app),
+        "companion_toggle" => crate::companion::toggle(app),
         "copy" => copy_code(app),
         "expand" => {
             if app.state::<AppState>().hud.lock().unwrap().phase == Phase::Pill {
@@ -500,6 +496,8 @@ fn copy_code(app: &AppHandle) {
 /// Tray: show or hide the whole HUD. Hiding also collapses the card and ends Quick Type.
 pub fn toggle_visible(app: &AppHandle) {
     let st = app.state::<AppState>();
+    #[cfg(debug_assertions)]
+    eprintln!("[cue] hud visible={}", !st.visible.load(Ordering::Relaxed));
     if st.visible.load(Ordering::Relaxed) {
         quick_type_end(app, None, true);
         settings_close(app);

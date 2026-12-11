@@ -30,8 +30,8 @@ public static class Shot {
 '@
 [Shot]::Init()
 function Wait-Log($pattern, $sec = 30) { $end = (Get-Date).AddSeconds($sec); while ((Get-Date) -lt $end) { $t = Get-Content -Raw $log -ErrorAction SilentlyContinue; if ($t -match $pattern) { return $Matches }; Start-Sleep -Milliseconds 200 }; return $null }
-$VK_CTRL = 0x11; $VK_SHIFT = 0x10; $VK_SPACE = 0x20
-function Open-Card { [Shot]::Chord(@($VK_CTRL, $VK_SHIFT), $VK_SPACE); Start-Sleep -Milliseconds 1200 }
+$VK_CTRL = 0x11; $VK_ALT = 0x12; $VK_SPACE = 0x20
+function Open-Card { [Shot]::Chord(@($VK_CTRL, $VK_ALT), $VK_SPACE); Start-Sleep -Milliseconds 1200 }
 
 function Start-Fake($delay) {
   $env:FAKE_LLM_FIRST_DELAY = "$delay"

@@ -1,4 +1,4 @@
-//! Global hotkeys. Only two are bound by default (answer, Quick Type); everything else is a HUD button, and extra chords
+//! Global hotkeys. Only one is bound by default (show/hide the HUD); everything else is a HUD button, and extra chords
 //! can be added in settings.json. Scroll/copy chords are claimed only while the card is open so they never
 //! take keys from your IDE the rest of the time. Conflicts with other apps are reported, never fatal.
 use crate::settings::Hotkeys;
@@ -11,6 +11,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 pub enum Action {
     AnswerToggle,
     QuickType,
+    HudToggle,
     ModeToggle,
     ScrollUp,
     ScrollDown,
@@ -21,7 +22,7 @@ pub enum Action {
     TutorStop,
 }
 
-const ALWAYS_ON: [Action; 4] = [Action::AnswerToggle, Action::QuickType, Action::ModeToggle, Action::ListenToggle];
+const ALWAYS_ON: [Action; 5] = [Action::AnswerToggle, Action::QuickType, Action::HudToggle, Action::ModeToggle, Action::ListenToggle];
 
 pub struct Keymap {
     entries: Vec<(Action, Shortcut, String)>,
@@ -35,6 +36,7 @@ impl Keymap {
         let pairs = [
             (Action::AnswerToggle, &h.answer_toggle),
             (Action::QuickType, &h.quick_type),
+            (Action::HudToggle, &h.hud_toggle),
             (Action::ModeToggle, &h.mode_toggle),
             (Action::ScrollUp, &h.scroll_up),
             (Action::ScrollDown, &h.scroll_down),
@@ -160,7 +162,7 @@ mod tests {
     fn default_hotkeys_all_parse() {
         let (km, warnings) = Keymap::from_settings(&Hotkeys::default());
         assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!(km.entries.len(), 2, "only the two core shortcuts are bound by default");
+        assert_eq!(km.entries.len(), 1, "only show/hide is bound by default");
     }
 
     #[test]
@@ -178,13 +180,13 @@ mod tests {
         let (km, warnings) = Keymap::from_settings(&h);
         assert_eq!(warnings.len(), 1);
         assert!(km.entry(Action::QuickType).is_none());
-        assert!(km.entry(Action::AnswerToggle).is_some());
+        assert!(km.entry(Action::HudToggle).is_some());
     }
 
     #[test]
     fn action_lookup_matches_the_parsed_shortcut() {
         let (km, _) = Keymap::from_settings(&Hotkeys::default());
-        let sc = Shortcut::from_str("Ctrl+Shift+Space").unwrap();
-        assert_eq!(km.action_for(&sc), Some(Action::AnswerToggle));
+        let sc = Shortcut::from_str("Ctrl+Space").unwrap();
+        assert_eq!(km.action_for(&sc), Some(Action::HudToggle));
     }
 }
