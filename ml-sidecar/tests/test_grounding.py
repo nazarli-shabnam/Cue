@@ -110,3 +110,49 @@ async def test_newer_ground_cancels_older_and_stale_queued_work_never_runs(url, 
     assert [(m["type"], m["id"]) for m in got[:2]] == [("cancelled", "a"), ("cancelled", "b")]
     assert got[2]["type"] == "result" and got[2]["id"] == "c"
     assert calls == ["first", "third"]  # "second" was superseded while queued
+
+
+async def test_decompression_bomb_is_a_clean_error(url, monkeypatch):
+    monkeypatch.setattr(handlers, "ENGINE", lambda *a: pytest.fail("engine must not run"))
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)  # 40x30 = 1200 px is now more than twice the limit
+    ws = await authed(url)
+    m = await ask(ws, "g1", image_b64=png_b64(), instruction="x")
+    assert m["type"] == "result" and m["payload"]["stage"] == "error" and "too large" in m["payload"]["message"]
+
+
+async def test_model_that_cannot_be_loaded_is_a_clean_error(url, monkeypatch):
+    def boom(img, ins):
+        raise handlers.ModelLoadError("the CLIP model could not be loaded (InvalidProtobuf)")
+
+    monkeypatch.setattr(handlers, "ENGINE", boom)
+    ws = await authed(url)
+    m = await ask(ws, "g1", image_b64=png_b64(), instruction="x")
+    assert m["type"] == "result" and m["payload"]["stage"] == "error" and "InvalidProtobuf" in m["payload"]["message"]
+
+
+async def test_decode_runs_off_the_event_loop_and_not_for_superseded_requests(url, monkeypatch):
+    import threading
+
+    decoded, gate = [], threading.Event()
+    real = handlers._decode
+
+    def spy(b64):
+        decoded.append(threading.current_thread().name)
+        return real(b64)
+
+    def slow(img, ins):
+        gate.wait(5)
+        return (0, 0, 1, 1), 1.0, "text"
+
+    monkeypatch.setattr(handlers, "_decode", spy)
+    monkeypatch.setattr(handlers, "ENGINE", slow)
+    ws = await authed(url)
+    await ws.send(req("a", image_b64=png_b64(), instruction="first"))
+    await asyncio.sleep(0.2)  # "first" occupies the worker
+    await ws.send(req("b", image_b64=png_b64(), instruction="second"))
+    await ws.send(req("c", image_b64=png_b64(), instruction="third"))
+    await asyncio.sleep(0.2)
+    gate.set()
+    for _ in range(3):
+        await asyncio.wait_for(ws.recv(), 5)
+    assert len(decoded) == 2 and all(n.startswith("ground") for n in decoded)  # "second" was superseded before it decoded

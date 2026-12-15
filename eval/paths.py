@@ -11,3 +11,7 @@ def _default() -> Path:
 
 
 MODELS = Path(os.environ.get("CUE_MODELS_DIR") or _default())
+
+
+class ModelLoadError(Exception):
+    """A model file exists but cannot be opened (corrupt, wrong version, unreadable). Carries a short message without paths."""

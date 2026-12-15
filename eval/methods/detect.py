@@ -14,7 +14,7 @@ import numpy as np
 from PIL import Image
 
 from ..metrics import Box
-from ..paths import MODELS
+from ..paths import MODELS, ModelLoadError
 
 MODEL = MODELS / "icon-detect-v3" / "icon_detect_v3.onnx"
 STRIDES = (8, 16, 32)
@@ -86,7 +86,10 @@ def _get():
         so = ort.SessionOptions()
         so.log_severity_level = 3
         so.intra_op_num_threads = int(os.environ.get("CUE_DETECT_THREADS", "4"))
-        _session = ort.InferenceSession(str(MODEL), so, providers=["CPUExecutionProvider"])
+        try:
+            _session = ort.InferenceSession(str(MODEL), so, providers=["CPUExecutionProvider"])
+        except Exception as e:  # onnxruntime raises its own types, not OSError
+            raise ModelLoadError(f"the icon detector could not be loaded ({type(e).__name__})") from e
     return _session
 
 

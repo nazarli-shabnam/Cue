@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 from tokenizers import Tokenizer
-from ..paths import MODELS
+from ..paths import MODELS, ModelLoadError
 
 DIR = MODELS / "clip-vit-b32"
 MEAN = np.array([0.48145466, 0.4578275, 0.40821073], dtype=np.float32)
@@ -21,6 +21,9 @@ TEMPLATES = ("an icon of {}", "a {} button icon")
 _FILLER = re.compile(r"\b(click|press|tap|open|select|the|a|an|on|this|that|button|icon|to)\b", re.I)
 
 _vision = _text = _tok = None
+
+
+MAX_TOKENS = 77  # CLIP's text context: longer input fails inside ONNX Runtime
 
 
 def _load():
@@ -32,9 +35,14 @@ def _load():
         so.log_severity_level = 3
         so.intra_op_num_threads = int(os.environ.get("CUE_CLIP_THREADS", "4"))
         v = "vision_model.onnx" if os.environ.get("CUE_CLIP_VISION") == "fp32" else "vision_model_int8.onnx"
-        _vision = ort.InferenceSession(str(DIR / "onnx" / v), so, providers=["CPUExecutionProvider"])
-        _text = ort.InferenceSession(str(DIR / "onnx" / "text_model_int8.onnx"), so, providers=["CPUExecutionProvider"])
-        _tok = Tokenizer.from_file(str(DIR / "tokenizer.json"))
+        try:
+            vision = ort.InferenceSession(str(DIR / "onnx" / v), so, providers=["CPUExecutionProvider"])
+            text = ort.InferenceSession(str(DIR / "onnx" / "text_model_int8.onnx"), so, providers=["CPUExecutionProvider"])
+            tok = Tokenizer.from_file(str(DIR / "tokenizer.json"))
+        except Exception as e:  # onnxruntime and tokenizers raise their own types, not OSError
+            raise ModelLoadError(f"the CLIP model could not be loaded ({type(e).__name__})") from e
+        tok.enable_truncation(max_length=MAX_TOKENS)  # keeps the end-of-text token last, where the text model pools
+        _vision, _text, _tok = vision, text, tok  # all three or none: a failed load must not leave a half-loaded model
     return _vision, _text, _tok
 
 
