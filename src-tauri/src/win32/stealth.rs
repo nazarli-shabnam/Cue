@@ -82,10 +82,30 @@ unsafe extern "system" fn subclass_proc(
     DefSubclassProc(hwnd, msg, wp, lp)
 }
 
+/// Whether a window's display affinity is the one `protect` asks for.
+pub fn affinity_matches(affinity: u32, protect: bool) -> bool {
+    affinity == if protect { WDA_EXCLUDEFROMCAPTURE.0 } else { WDA_NONE.0 }
+}
+
 pub fn apply(hwnd: HWND, protect: bool) -> Result<State, String> {
     if os_build() < MIN_BUILD {
         return Err(format!("unsupported OS build {} (< {MIN_BUILD})", os_build()));
     }
+    // Every step is attempted: a style or position failure must never skip the protection.
+    let style = apply_style(hwnd);
+    let protection = set_protection(hwnd, protect);
+    let state = read(hwnd);
+    protection?;
+    style?;
+    let state = state?;
+    // Read back what the system holds: a silently ignored call must not look like success.
+    if !affinity_matches(state.affinity, protect) {
+        return Err(format!("capture protection is not in effect (affinity {:#x})", state.affinity));
+    }
+    Ok(state)
+}
+
+fn apply_style(hwnd: HWND) -> Result<(), String> {
     unsafe {
         let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
         let base = ex | (WS_EX_TOOLWINDOW.0 | WS_EX_TOPMOST.0) as isize;
@@ -109,20 +129,19 @@ pub fn apply(hwnd: HWND, protect: bool) -> Result<State, String> {
             return Err("SetWindowSubclass failed".into());
         }
     }
-    set_protection(hwnd, protect)?;
-    read(hwnd)
+    Ok(())
 }
 
 /// Quick Type: allow this window to take focus (true) or return it to read-only/non-activating (false).
-/// Capture protection is preserved either way.
-pub fn set_interactive(hwnd: HWND, on: bool) -> Result<State, String> {
+/// `protect` is the intended capture protection, written again every time: it is never read back from the window, so a window
+/// whose affinity was lost is protected again instead of being toggled to unprotected.
+pub fn set_interactive(hwnd: HWND, on: bool, protect: bool) -> Result<State, String> {
     if on {
         INTERACTIVE_HWND.store(hwnd.0 as isize, Ordering::Relaxed);
     } else if is_interactive(hwnd) {
         INTERACTIVE_HWND.store(0, Ordering::Relaxed);
     }
-    let protected = read(hwnd)?.affinity == WDA_EXCLUDEFROMCAPTURE.0;
-    apply(hwnd, protected)
+    apply(hwnd, protect)
 }
 
 pub fn set_protection(hwnd: HWND, protect: bool) -> Result<(), String> {
@@ -159,4 +178,17 @@ pub fn show_no_activate(hwnd: HWND, protect: bool) -> Result<State, String> {
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
     }
     apply(hwnd, protect)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn affinity_must_match_the_requested_protection() {
+        assert!(affinity_matches(WDA_EXCLUDEFROMCAPTURE.0, true));
+        assert!(!affinity_matches(WDA_NONE.0, true), "an unprotected window is not a protected one");
+        assert!(affinity_matches(WDA_NONE.0, false));
+        assert!(!affinity_matches(WDA_EXCLUDEFROMCAPTURE.0, false));
+    }
 }

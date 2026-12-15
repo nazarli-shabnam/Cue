@@ -53,18 +53,51 @@ fn protect() -> bool {
     !(cfg!(debug_assertions) && std::env::var_os("CUE_UNPROTECTED").is_some())
 }
 
+/// Run `op`; if it fails run it once more and return that result.
+fn retry_then<T, E>(mut op: impl FnMut() -> Result<T, E>) -> Result<T, E> {
+    op().or_else(|_| op())
+}
+
+/// Capture protection could not be confirmed for `label`: fail closed. Hide the window rather than leave it visible to screen
+/// capture. The HUD comes back with Ctrl+Space (which asserts everything again) and says why.
+fn fail_closed(app: &AppHandle, label: &str) {
+    if label == "hud" {
+        crate::ctl::protection_failed(app);
+    } else if let Some(w) = app.get_webview_window(label) {
+        let _ = w.hide(); // never destroy here: this can run inside a main-thread callback
+    }
+}
+
+/// Apply `op` to the window `label`, retrying once; a window that still fails is hidden. Returns the error either way.
+fn guarded(app: &AppHandle, label: &str, op: impl FnMut() -> Result<(), String>) -> Result<(), String> {
+    match retry_then(op) {
+        Ok(()) => {
+            if label == "hud" {
+                crate::ctl::protection_restored(app);
+            }
+            Ok(())
+        }
+        Err(e) => {
+            fail_closed(app, label);
+            Err(e)
+        }
+    }
+}
+
 fn apply_flags(app: &AppHandle, label: &str, show: bool) -> Result<(), String> {
     let raw = raw_hwnd(app, label)?;
     let p = protect();
     let is_hud = label == "hud";
-    on_main(app, move || {
-        let hwnd = HWND(raw as *mut c_void);
-        if is_hud {
-            stealth::watch_dpi(hwnd);
-        }
-        if show { stealth::show_no_activate(hwnd, p) } else { stealth::apply(hwnd, p) }
-    })??;
-    Ok(())
+    guarded(app, label, || {
+        on_main(app, move || {
+            let hwnd = HWND(raw as *mut c_void);
+            if is_hud {
+                stealth::watch_dpi(hwnd);
+            }
+            if show { stealth::show_no_activate(hwnd, p) } else { stealth::apply(hwnd, p) }
+        })?
+        .map(|_| ())
+    })
 }
 
 pub fn create_hud(app: &AppHandle) -> Result<(), String> {
@@ -169,7 +202,8 @@ pub fn set_interactive(app: &AppHandle, on: bool) {
         let _ = w.set_focusable(on);
     }
     if let Ok(raw) = raw_hwnd(app, "hud") {
-        let _ = on_main(app, move || stealth::set_interactive(HWND(raw as *mut c_void), on));
+        let p = protect();
+        let _ = guarded(app, "hud", || on_main(app, move || stealth::set_interactive(HWND(raw as *mut c_void), on, p))?.map(|_| ()));
     }
 }
 
@@ -297,6 +331,18 @@ pub fn hide_canvas(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_protection_is_retried_once_and_only_then_given_up() {
+        let mut calls = 0;
+        assert_eq!(retry_then(|| { calls += 1; if calls == 1 { Err("first") } else { Ok(calls) } }), Ok(2));
+        let mut calls = 0;
+        assert_eq!(retry_then(|| -> Result<(), &str> { calls += 1; Err("still") }), Err("still"));
+        assert_eq!(calls, 2, "exactly one retry");
+        let mut calls = 0;
+        assert_eq!(retry_then(|| -> Result<i32, ()> { calls += 1; Ok(1) }), Ok(1));
+        assert_eq!(calls, 1, "no retry after a success");
+    }
 
     #[test]
     fn a_burst_of_messages_leaves_one_action() {

@@ -32,6 +32,8 @@ pub struct AppState {
     pub tutor: Mutex<Option<crate::runner::Active>>,
     /// Set while the Python sidecar is down (see sidecar.rs).
     pub sidecar_warning: Mutex<Option<String>>,
+    /// Set while the HUD is hidden because capture protection could not be applied.
+    pub protection_warning: Mutex<Option<String>>,
 }
 
 impl AppState {
@@ -49,6 +51,7 @@ impl AppState {
             visible: AtomicBool::new(true),
             tutor: Mutex::new(None),
             sidecar_warning: Mutex::new(None),
+            protection_warning: Mutex::new(None),
         }
     }
 }
@@ -102,6 +105,7 @@ pub fn refresh_warning(app: &AppHandle) {
         st.settings_warning.clone(),
         app.state::<Arc<Keymap>>().failure_text(),
         st.sidecar_warning.lock().unwrap().clone(),
+        st.protection_warning.lock().unwrap().clone(),
     ]
     .into_iter()
     .flatten()
@@ -201,6 +205,24 @@ fn listen_payload() -> serde_json::Value {
         return serde_json::json!({"file": f.to_string_lossy(), "channel": ch, "realtime": true});
     }
     serde_json::json!({})
+}
+
+/// Capture protection could not be applied to the HUD, so it is hidden (never left visible to screen capture). Ctrl+Space
+/// tries again, and the warning is shown with the HUD.
+pub fn protection_failed(app: &AppHandle) {
+    let st = app.state::<AppState>();
+    hide_hud_state(app);
+    *st.protection_warning.lock().unwrap() =
+        Some("Capture protection could not be applied, so the HUD was hidden. Press Ctrl+Space to try again".into());
+    refresh_warning(app);
+}
+
+/// The HUD was protected again: clear the warning above.
+pub fn protection_restored(app: &AppHandle) {
+    let had = app.state::<AppState>().protection_warning.lock().unwrap().take().is_some();
+    if had {
+        refresh_warning(app);
+    }
 }
 
 pub fn set_sidecar_warning(app: &AppHandle, text: Option<String>) {
@@ -520,17 +542,22 @@ fn copy_code(app: &AppHandle) {
     }
 }
 
+/// Hide the whole HUD: end Quick Type and Settings, collapse the card, then hide the window.
+fn hide_hud_state(app: &AppHandle) {
+    quick_type_end(app, None, true);
+    settings_close(app);
+    mutate(app, |s| if s.card_open() { s.toggle_card() } else { false });
+    app.state::<AppState>().visible.store(false, Ordering::Relaxed);
+    windows::hide_hud(app);
+}
+
 /// Tray: show or hide the whole HUD. Hiding also collapses the card and ends Quick Type.
 pub fn toggle_visible(app: &AppHandle) {
     let st = app.state::<AppState>();
     #[cfg(debug_assertions)]
     eprintln!("[cue] hud visible={}", !st.visible.load(Ordering::Relaxed));
     if st.visible.load(Ordering::Relaxed) {
-        quick_type_end(app, None, true);
-        settings_close(app);
-        mutate(app, |s| if s.card_open() { s.toggle_card() } else { false });
-        st.visible.store(false, Ordering::Relaxed);
-        windows::hide_hud(app);
+        hide_hud_state(app);
     } else {
         st.visible.store(true, Ordering::Relaxed);
         let _ = windows::show_hud(app);
