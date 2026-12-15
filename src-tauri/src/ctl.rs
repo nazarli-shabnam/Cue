@@ -405,6 +405,9 @@ const SETTINGS_MAX_HEIGHT: f64 = 460.0;
 
 /// Open the settings panel (it needs the keyboard, so like Quick Type it takes focus and gives it back when closed).
 pub fn settings_open(app: &AppHandle) {
+    if !visible(app) {
+        toggle_visible(app); // the tray can ask for Settings while the HUD is hidden: show it first, never focus a hidden window
+    }
     quick_type_end(app, None, false); // never both at once
     let st = app.state::<AppState>();
     let fg = focus::foreground();

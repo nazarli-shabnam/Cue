@@ -188,35 +188,64 @@ fn canvas_labels(app: &AppHandle) -> Vec<String> {
     app.webview_windows().keys().filter(|l| l.starts_with("canvas-")).cloned().collect()
 }
 
+fn canvas_label(monitor_id: usize) -> String {
+    format!("canvas-{monitor_id}")
+}
+
+/// The monitors (by id) that do not have a canvas yet.
+fn monitors_needing_canvas(existing: &[String], monitor_ids: &[usize]) -> Vec<usize> {
+    monitor_ids.iter().copied().filter(|id| !existing.contains(&canvas_label(*id))).collect()
+}
+
+fn destroy_window(app: &AppHandle, label: &str) {
+    if let Some(w) = app.get_webview_window(label) {
+        let _ = w.destroy();
+    }
+}
+
+fn build_canvas(app: &AppHandle, m: &dpi::Monitor, label: &str) -> Result<(), String> {
+    let url = format!("canvas.html?ox={}&oy={}", m.x, m.y);
+    let w = WebviewWindowBuilder::new(app, label, WebviewUrl::App(url.into()))
+        .title("Cue Canvas")
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .skip_taskbar(true)
+        .always_on_top(true)
+        .resizable(false)
+        .focusable(false)
+        .content_protected(protect())
+        .focused(false)
+        .visible(false)
+        .build()
+        .map_err(|e| e.to_string())?;
+    for _ in 0..2 {
+        let _ = w.set_position(PhysicalPosition::new(m.x, m.y));
+        let _ = w.set_size(PhysicalSize::new(m.w as u32, m.h as u32));
+    }
+    w.set_ignore_cursor_events(true).map_err(|e| e.to_string())?;
+    w.show().map_err(|e| e.to_string())?;
+    apply_flags(app, label, false)
+}
+
+/// Make sure every monitor has a canvas. All or nothing: if one cannot be built, the ones this call built are destroyed again
+/// and the error is returned, so the next call starts clean instead of finding a partial set and treating it as done.
 /// Must run off the main thread (building a window from a main-thread callback deadlocks on Windows).
 pub async fn show_canvas(app: AppHandle) -> Result<(), String> {
-    if !canvas_labels(&app).is_empty() {
-        return Ok(());
-    }
-    for m in dpi::monitors() {
-        let label = format!("canvas-{}", m.id);
-        let url = format!("canvas.html?ox={}&oy={}", m.x, m.y);
-        let w = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(url.into()))
-            .title("Cue Canvas")
-            .decorations(false)
-            .transparent(true)
-            .shadow(false)
-            .skip_taskbar(true)
-            .always_on_top(true)
-            .resizable(false)
-            .focusable(false)
-            .content_protected(protect())
-            .focused(false)
-            .visible(false)
-            .build()
-            .map_err(|e| e.to_string())?;
-        for _ in 0..2 {
-            let _ = w.set_position(PhysicalPosition::new(m.x, m.y));
-            let _ = w.set_size(PhysicalSize::new(m.w as u32, m.h as u32));
+    let monitors = dpi::monitors();
+    let ids: Vec<usize> = monitors.iter().map(|m| m.id).collect();
+    let needed = monitors_needing_canvas(&canvas_labels(&app), &ids);
+    let mut built: Vec<String> = Vec::new();
+    for m in monitors.iter().filter(|m| needed.contains(&m.id)) {
+        let label = canvas_label(m.id);
+        if let Err(e) = build_canvas(&app, m, &label) {
+            destroy_window(&app, &label);
+            for l in &built {
+                destroy_window(&app, l);
+            }
+            return Err(e);
         }
-        w.set_ignore_cursor_events(true).map_err(|e| e.to_string())?;
-        w.show().map_err(|e| e.to_string())?;
-        apply_flags(&app, &label, false)?;
+        built.push(label);
     }
     Ok(())
 }
@@ -288,15 +317,22 @@ pub fn hide_companion(app: &AppHandle) {
 
 pub fn hide_canvas(app: &AppHandle) {
     for l in canvas_labels(app) {
-        if let Some(w) = app.get_webview_window(&l) {
-            let _ = w.destroy();
-        }
+        destroy_window(app, &l);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_monitors_without_a_canvas_are_built() {
+        let have = |ids: &[usize]| ids.iter().map(|i| format!("canvas-{i}")).collect::<Vec<_>>();
+        assert_eq!(monitors_needing_canvas(&[], &[0, 1]), vec![0, 1]);
+        assert_eq!(monitors_needing_canvas(&have(&[0]), &[0, 1]), vec![1], "a partial set is completed, not taken as done");
+        assert!(monitors_needing_canvas(&have(&[0, 1]), &[0, 1]).is_empty());
+        assert_eq!(monitors_needing_canvas(&["hud".to_string()], &[0]), vec![0], "other windows do not count");
+    }
 
     #[test]
     fn a_burst_of_messages_leaves_one_action() {
