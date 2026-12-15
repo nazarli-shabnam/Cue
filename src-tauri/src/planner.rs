@@ -50,9 +50,13 @@ pub fn summarise_controls(elements: &[Element]) -> Vec<Value> {
     out
 }
 
+fn is_browser(exe: &str) -> bool {
+    BROWSERS.iter().any(|b| exe.eq_ignore_ascii_case(b))
+}
+
 /// The control list that may be shared for `exe`: empty for browsers, else `summarise_controls`.
 pub fn shareable_controls(exe: &str, elements: &[Element]) -> Vec<Value> {
-    if BROWSERS.iter().any(|b| exe.eq_ignore_ascii_case(b)) {
+    if is_browser(exe) {
         return Vec::new();
     }
     summarise_controls(elements)
@@ -107,11 +111,16 @@ pub fn plan(app: &AppHandle, question: &str, prev: isize, replan: Option<Replan>
             return fail("Click the app you want help with, then ask again.");
         };
         let shared_exe = exe.clone();
-        let controls = tauri::async_runtime::spawn_blocking(move || uia::elements(hwnd).map(|e| shareable_controls(&shared_exe, &e)))
-            .await
-            .ok()
-            .and_then(Result::ok)
-            .unwrap_or_default();
+        // Browsers share no controls, so their (very large) accessibility tree is never read.
+        let controls = if is_browser(&shared_exe) {
+            Vec::new()
+        } else {
+            tauri::async_runtime::spawn_blocking(move || uia::elements(hwnd).map(|e| shareable_controls(&shared_exe, &e)))
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .unwrap_or_default()
+        };
         let payload = json!({
             "question": question, "exe": exe, "controls": controls, "done": done,
             "base_url": target.base_url, "model": target.model, "key": target.key,
