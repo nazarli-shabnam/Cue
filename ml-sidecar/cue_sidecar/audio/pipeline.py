@@ -1,5 +1,6 @@
 """Feeds each channel's audio to its own engine stream on ONE worker thread (the native engine is not shared across
 threads), applies the echo gate and turns line updates into `transcript` events."""
+import logging
 import queue
 import threading
 import time
@@ -12,7 +13,10 @@ from .engine import Engine, Stream
 from .gate import EchoGate
 from .types import Source
 
+log = logging.getLogger(__name__)
+
 Emit = Callable[[str, dict], None]
+JOIN_S = 5.0  # how long stop waits for each thread before it stops waiting
 FEED_TICK_S = 0.06  # audio is handed to the engine in ~60 ms batches
 WATCH_S = 3.0  # how often device sources are asked whether their device went away or changed
 MAX_DEAD_RESTARTS = 3  # restarts in a row that brought no audio before capture is given up
@@ -25,10 +29,17 @@ class Pipeline:
         self._q: dict[str, queue.Queue[np.ndarray]] = {c: queue.Queue() for c in sources}
         self._streams: dict[str, Stream] = {}
         self._gate = EchoGate()
+        self._shown: set[tuple[str, int]] = set()  # mic lines whose interim text reached the HUD and are not final yet
+        self._retracted: set[tuple[str, int]] = set()  # mic lines taken back as echo; nothing more is emitted for them
         self._stop = threading.Event()
         self._lock = threading.Lock()  # one start, stop or restart at a time: a stop waits for a start in progress and undoes it
         self._error: str | None = None  # set by the watchdog; the worker (sole owner of the streams) reports it
         self._thread: threading.Thread | None = None
+        # The engine is closed once, and never while the worker may still be inside it: if stop gives up waiting, the worker closes it.
+        self._engine_lock = threading.Lock()
+        self._worker_exited = True  # False from the moment the worker starts until it has finished
+        self._engine_orphaned = False  # stop gave up waiting: the worker closes the engine when it ends
+        self._engine_closed = False
         self._watcher: threading.Thread | None = None
         self._t0 = time.monotonic()
 
@@ -36,8 +47,26 @@ class Pipeline:
         t = time.monotonic() - self._t0
         if channel == "remote":
             self._gate.note_remote(text, t)
-        elif self._gate.is_echo(text, t):
-            return
+        else:
+            key = (channel, line_id)
+            if key in self._retracted:  # a late interim must not bring a retracted line back
+                if final:
+                    self._retracted.discard(key)
+                return
+            if self._gate.is_echo(text, t):
+                if key in self._shown:  # an earlier interim passed before the remote text caught up: take it back
+                    self._shown.discard(key)
+                    self._emit_line(channel, line_id, "", True, t)  # empty final = retract (see the protocol schema)
+                    if not final:
+                        self._retracted.add(key)
+                return
+            if final:
+                self._shown.discard(key)
+            else:
+                self._shown.add(key)
+        self._emit_line(channel, line_id, text, final, t)
+
+    def _emit_line(self, channel: str, line_id: int, text: str, final: bool, t: float) -> None:
         self.emit("transcript", {"channel": channel, "line_id": line_id, "text": text, "final": final, "t_ms": int(t * 1000)})
 
     def start(self) -> None:
@@ -66,6 +95,7 @@ class Pipeline:
         self._t0 = time.monotonic()
         # announced before the worker starts so a short file cannot report "stopped" first
         self.emit("audio_status", self._status())
+        self._worker_exited = False
         self._thread = threading.Thread(target=self._work, name="asr", daemon=True)
         self._thread.start()
         self._watcher = threading.Thread(target=self._watch, name="audio-watch", daemon=True)
@@ -97,6 +127,24 @@ class Pipeline:
                 self.emit("audio_status", self._status(message="Audio device changed, capture restarted"))
 
     def _work(self) -> None:
+        try:
+            self._run()
+        finally:
+            with self._engine_lock:
+                self._worker_exited = True
+                if self._engine_orphaned:
+                    try:
+                        self._close_engine()
+                    except Exception:
+                        log.warning("closing the speech engine failed", exc_info=True)
+
+    def _close_engine(self) -> None:
+        """Caller holds `_engine_lock`."""
+        if not self._engine_closed:
+            self._engine_closed = True
+            self.engine.close()
+
+    def _run(self) -> None:
         try:
             self._feed()
         except Exception as e:
@@ -154,5 +202,10 @@ class Pipeline:
                 src.stop()
         for t in (self._thread, self._watcher):  # joined outside the lock: the watchdog may be waiting for it
             if t:
-                t.join(timeout=5)
-        self.engine.close()
+                t.join(timeout=JOIN_S)
+        with self._engine_lock:
+            if not self._worker_exited:
+                self._engine_orphaned = True
+                log.warning("the audio worker did not stop within %.0f s; the speech engine closes when it ends", JOIN_S)
+                return
+            self._close_engine()

@@ -84,6 +84,8 @@ pub struct Line {
 
 /// Lines kept for the card.
 pub const MAX_LINES: usize = 8;
+/// Retracted line ids remembered (the sidecar stops sending a retracted line soon after, so a few are plenty).
+const MAX_RETRACTED: usize = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Listen {
@@ -137,6 +139,9 @@ pub struct HudState {
     answer_id: u64,
     #[serde(skip)]
     last_asked: Option<String>,
+    /// Lines the sidecar took back (a mic line that turned out to be echo), newest last: a late interim must not bring one back.
+    #[serde(skip)]
+    retracted: Vec<(Who, u64)>,
 }
 
 impl Default for HudState {
@@ -159,6 +164,7 @@ impl Default for HudState {
             listen: Listen::Off,
             answer_id: 0,
             last_asked: None,
+            retracted: Vec::new(),
         }
     }
 }
@@ -224,7 +230,8 @@ impl HudState {
             _ => return false,
         };
         if listen == Listen::Loading {
-            self.lines.clear(); // a new session starts with a clean transcript
+            self.lines.clear(); // a new session starts with a clean transcript, and line ids start over
+            self.retracted.clear();
         }
         self.listen = listen;
         self.listening = listen == Listen::On;
@@ -237,10 +244,16 @@ impl HudState {
     }
 
     /// Insert or update the line `(who, id)`; a line that is already final never changes.
+    /// Empty text with `is_final` set is a retraction: the sidecar took back a mic line that turned out to be echo of the remote
+    /// side. It removes the matching line only while that line is not final. Empty text in any other case (an empty interim, no
+    /// matching line, a final line) changes nothing.
     pub fn apply_line(&mut self, who: Who, id: u64, text: &str, is_final: bool) -> bool {
         let text = text.trim();
         if text.is_empty() {
-            return false;
+            return is_final && self.retract_line(who, id);
+        }
+        if self.retracted.contains(&(who, id)) {
+            return false; // a late interim of a line that was taken back
         }
         match self.lines.iter_mut().find(|l| l.who == who && l.id == id) {
             Some(l) if l.is_final || (l.text == text && l.is_final == is_final) => return false,
@@ -254,6 +267,19 @@ impl HudState {
                     self.lines.remove(0);
                 }
             }
+        }
+        self.transcript_line = self.line_text();
+        true
+    }
+
+    fn retract_line(&mut self, who: Who, id: u64) -> bool {
+        let Some(i) = self.lines.iter().position(|l| l.who == who && l.id == id && !l.is_final) else {
+            return false;
+        };
+        self.lines.remove(i);
+        self.retracted.push((who, id));
+        if self.retracted.len() > MAX_RETRACTED {
+            self.retracted.remove(0);
         }
         self.transcript_line = self.line_text();
         true
@@ -404,6 +430,44 @@ mod tests {
         assert!(!s.apply_line(Who::Remote, 1, "late interim", false), "final lines never change");
         assert_eq!(s.lines.len(), 1);
         assert_eq!(s.transcript_line, "Remote: So how would you scale it?");
+    }
+
+    #[test]
+    fn empty_text_retracts_a_non_final_line_and_a_late_interim_cannot_bring_it_back() {
+        let mut s = HudState::default();
+        s.apply_line(Who::Remote, 7, "so what is the capital of france", true);
+        assert!(s.apply_line(Who::Me, 1, "so what is the capital of", false));
+        assert!(s.apply_line(Who::Me, 1, "", true), "the line is removed");
+        assert_eq!(s.lines.len(), 1);
+        assert_eq!(s.transcript_line, "Remote: so what is the capital of france");
+        assert!(!s.apply_line(Who::Me, 1, "so what is the capital of france", false), "late interim stays gone");
+        assert!(!s.apply_line(Who::Me, 1, "so what is the capital of france", true), "so does a late final");
+        assert_eq!(s.lines.len(), 1);
+        assert!(s.apply_line(Who::Me, 2, "a new sentence", false), "other ids are unaffected");
+        s.apply_audio("loading", None);
+        assert!(s.apply_line(Who::Me, 1, "next session, same id", false), "a new session numbers its lines again");
+    }
+
+    #[test]
+    fn retraction_with_no_matching_line_or_for_a_final_line_changes_nothing() {
+        let mut s = HudState::default();
+        assert!(!s.apply_line(Who::Me, 1, "", true), "no line at all");
+        s.apply_line(Who::Me, 2, "my own words", true);
+        s.apply_line(Who::Remote, 2, "their words", false);
+        assert!(!s.apply_line(Who::Me, 2, "", true), "a final line is never retracted");
+        assert!(!s.apply_line(Who::Me, 2, "  ", true), "whitespace is empty too, and still never removes a final line");
+        s.apply_line(Who::Me, 5, "still speaking", false);
+        assert!(!s.apply_line(Who::Me, 5, "", false), "an empty interim is not a retraction");
+        assert_eq!(s.lines.len(), 3);
+        assert!(s.apply_line(Who::Me, 5, "still speaking on", false), "and does not block the line either");
+        assert!(s.apply_line(Who::Me, 5, "", true));
+        assert!(!s.apply_line(Who::Me, 3, "", true), "no matching id");
+        assert_eq!(s.lines.len(), 2);
+        assert!(!s.apply_line(Who::Me, 1, "", true));
+        assert!(s.apply_line(Who::Me, 1, "now arrives", false), "an empty text for an unknown line retracts nothing, so the id is still free");
+        assert!(s.apply_line(Who::Remote, 2, "", true), "same id, other channel: only the matching channel is touched");
+        assert_eq!(s.lines.len(), 2);
+        assert_eq!(s.lines[0].text, "my own words");
     }
 
     #[test]

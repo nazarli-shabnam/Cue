@@ -2,6 +2,7 @@ import asyncio
 import json
 import struct
 import threading
+import time
 import wave
 
 import numpy as np
@@ -10,7 +11,7 @@ from websockets.asyncio.client import connect
 
 from cue_sidecar import server
 from cue_sidecar.audio import handlers
-from cue_sidecar.audio.capture import AudioError, WavSource
+from cue_sidecar.audio.capture import AudioError, WavSource, pick_loopback
 from cue_sidecar.audio.gate import EchoGate
 from cue_sidecar.audio.pipeline import Pipeline
 from cue_sidecar.audio.resample import to_16k_mono
@@ -556,3 +557,126 @@ def test_moonshine_transcribes_the_sample():
     pl.stop()
     text = " ".join(lines).lower()
     assert "best of times" in text and "worst of times" in text
+
+
+# --- a mic interim whose final is dropped as echo is retracted -------------------------------------------------------
+
+
+def line_pipeline():
+    events = []
+    pl = Pipeline(FakeEngine([]), {"me": object(), "remote": object()}, lambda k, p: events.append(p))
+    pl._t0 = time.monotonic()
+    return pl, events
+
+
+def shown(events):
+    return [(p["channel"], p["line_id"], p["text"], p["final"]) for p in events]
+
+
+def test_echo_final_retracts_the_interim_that_was_already_shown():
+    pl, ev = line_pipeline()
+    pl._on_line("me", 1, "so what is the capital of", False)  # passes: the remote text has not arrived yet
+    pl._on_line("remote", 7, "so what is the capital of france", False)
+    pl._on_line("me", 1, "so what is the capital of france", True)  # echo
+    assert shown(ev) == [
+        ("me", 1, "so what is the capital of", False),
+        ("remote", 7, "so what is the capital of france", False),
+        ("me", 1, "", True),
+    ]
+
+
+def test_a_late_interim_for_a_retracted_line_is_not_emitted():
+    pl, ev = line_pipeline()
+    pl._on_line("me", 1, "so what is the capital of", False)
+    pl._on_line("remote", 7, "so what is the capital of france", False)
+    pl._on_line("me", 1, "so what is the capital of france", False)  # echo while still interim: retract
+    pl._on_line("me", 1, "so what is the capital of france today", False)  # late interim of the same line
+    pl._on_line("me", 1, "so what is the capital of france today", True)
+    assert [e for e in shown(ev) if e[0] == "me"] == [("me", 1, "so what is the capital of", False), ("me", 1, "", True)]
+    pl._on_line("me", 2, "a new sentence entirely", False)  # the id was released with its final: later lines are unaffected
+    assert shown(ev)[-1] == ("me", 2, "a new sentence entirely", False)
+
+
+def test_an_echo_that_was_never_shown_emits_nothing():
+    pl, ev = line_pipeline()
+    pl._on_line("remote", 7, "please open the budget file", False)
+    pl._on_line("me", 1, "please open the budget file", True)
+    assert shown(ev) == [("remote", 7, "please open the budget file", False)]
+
+
+def test_ordinary_mic_lines_are_untouched():
+    pl, ev = line_pipeline()
+    pl._on_line("me", 1, "my own words", False)
+    pl._on_line("me", 1, "my own words here", True)
+    assert shown(ev) == [("me", 1, "my own words", False), ("me", 1, "my own words here", True)]
+
+
+# --- loopback device choice -------------------------------------------------------------------------------------------
+
+
+def loopbacks(*names):
+    return [{"name": n, "index": i} for i, n in enumerate(names)]
+
+
+def test_the_exact_loopback_twin_wins_over_a_longer_name_that_contains_it():
+    devs = loopbacks("Speakers (USB Audio) [Loopback]", "Speakers [Loopback]")
+    assert pick_loopback("Speakers", devs)["index"] == 1
+
+
+def test_a_single_partial_match_is_used():
+    devs = loopbacks("Headphones (Foo) [Loopback]", "Speakers (Realtek(R) Audio) [Loopback]")
+    assert pick_loopback("Speakers (Realtek", devs)["index"] == 1
+
+
+def test_several_partial_matches_are_an_error_that_names_them():
+    devs = loopbacks("Speakers (A) [Loopback]", "Speakers (B) [Loopback]")
+    with pytest.raises(AudioError) as e:
+        pick_loopback("Speakers", devs)
+    assert "Speakers (A) [Loopback]" in str(e.value) and "Speakers (B) [Loopback]" in str(e.value)
+
+
+def test_no_match_is_the_existing_error():
+    with pytest.raises(AudioError, match="No loopback device"):
+        pick_loopback("Speakers", loopbacks("Headphones [Loopback]"))
+
+
+# --- stop does not close the engine under a worker that is still inside it ----------------------------------------------
+
+
+def test_stop_leaves_a_busy_worker_to_close_the_engine(tmp_path, monkeypatch, caplog):
+    from cue_sidecar.audio import pipeline as pl_mod
+
+    monkeypatch.setattr(pl_mod, "JOIN_S", 0.2)
+    inside, release = threading.Event(), threading.Event()
+
+    class BlockingStream:
+        def add_audio(self, samples):
+            inside.set()
+            release.wait(10)
+
+        def close(self):
+            pass
+
+    class BlockingEngine(FakeEngine):
+        def open_stream(self, on_line):
+            return BlockingStream()
+
+    eng = BlockingEngine([])
+    p = tmp_path / "me.wav"
+    write_wav(p, np.zeros(16000, dtype=np.float32))
+    pl = Pipeline(eng, {"me": WavSource(str(p), realtime=False)}, lambda *_: None)
+    pl.start()
+    assert inside.wait(5)
+    with caplog.at_level("WARNING"):
+        pl.stop()  # the worker is stuck in add_audio past the join timeout
+    assert not eng.closed, "the engine must not be closed under the worker"
+    assert "did not stop" in caplog.text
+    release.set()
+    pl._thread.join(5)
+    assert eng.closed, "the worker closes it when it ends"
+
+
+def test_stop_closes_the_engine_itself_when_the_worker_ended(tmp_path):
+    eng = FakeEngine([[(1, "hello", True)]])
+    run_pipeline(tmp_path, eng, ["remote"])
+    assert eng.closed

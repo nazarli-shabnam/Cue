@@ -46,7 +46,7 @@ export interface Cancelled {
   kind: string;
 }
 /**
- * Pushed by the sidecar, not tied to a request. transcript payload: {channel: me|remote, line_id: int, text, final: bool, t_ms: int}. audio_status payload: {state: loading|listening|stopped|error, mic?: string, loopback?: string, message?: string}. answer payload: {request_id: string, bullets: string[], code?: {lang, text}, done: bool, error?: string}; sent while the model streams, the last one has done=true. voice_status payload: {state: error, message: string}; sent while a voice question is still being held when it can no longer be answered (the speech engine failed), so the app need not wait for the keys to be released.
+ * Pushed by the sidecar, not tied to a request. transcript payload: {channel: me|remote, line_id: int, text, final: bool, t_ms: int}. A transcript event with empty text and final=true retracts the not-yet-final line with that channel and line_id (a mic line that turned out to be echo of the remote side); the app ignores it when no such non-final line exists, and ignores later events for that line. audio_status payload: {state: loading|listening|stopped|error, mic?: string, loopback?: string, message?: string}. answer payload: {request_id: string, bullets: string[], code?: {lang, text}, done: bool, error?: string}; sent while the model streams, the last one has done=true. voice_status payload: {state: error, message: string}; sent while a voice question is still being held when it can no longer be answered (the speech engine failed), so the app need not wait for the keys to be released.
  */
 export interface Event {
   type: "event";

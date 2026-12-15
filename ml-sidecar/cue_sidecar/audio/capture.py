@@ -17,6 +17,23 @@ class AudioError(Exception):
     """A device is missing or cannot be opened; the message is shown to the user."""
 
 
+LOOPBACK_SUFFIX = " [Loopback]"  # how pyaudiowpatch names the loopback twin of an output device
+
+
+def pick_loopback(out_name: str, loopbacks: list[dict]) -> dict:
+    """The loopback twin of the output device `out_name`: the exact twin if there is one, else the only device whose name
+    contains it. Several partial matches are an error that names them, never a guess."""
+    for d in loopbacks:
+        if d["name"] == out_name + LOOPBACK_SUFFIX:
+            return d
+    partial = [d for d in loopbacks if out_name in d["name"]]
+    if len(partial) == 1:
+        return partial[0]
+    if partial:
+        raise AudioError("More than one loopback device matches the default speakers: " + "; ".join(d["name"] for d in partial))
+    raise AudioError("No loopback device for the default speakers")
+
+
 class DeviceSource:
     """WASAPI mic or loopback (what the speakers play) through pyaudiowpatch. Loopback delivers nothing while the
     system is silent, which is normal and simply means no speech."""
@@ -38,10 +55,7 @@ class DeviceSource:
         if self.kind == "mic":
             return p.get_device_info_by_index(api["defaultInputDevice"])
         out = p.get_device_info_by_index(api["defaultOutputDevice"])
-        dev = next((d for d in p.get_loopback_device_info_generator() if out["name"] in d["name"]), None)
-        if dev is None:
-            raise AudioError("No loopback device for the default speakers")
-        return dev
+        return pick_loopback(out["name"], list(p.get_loopback_device_info_generator()))
 
     def start(self, put: Put) -> None:
         import pyaudiowpatch as pa
