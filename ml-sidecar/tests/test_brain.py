@@ -90,6 +90,15 @@ async def test_unreachable_service_is_a_clear_error():
             pass
 
 
+async def test_null_delta_chunk_is_skipped():
+    srv = await FakeLLM(null_delta=True).start()
+    try:
+        text = await collect(srv)
+    finally:
+        await srv.close()
+    assert "Shard by tenant id" in text
+
+
 async def test_no_key_sends_no_authorization_header(llm):
     with pytest.raises(LLMError):  # the fake server insists on a key, but we only care what was sent
         await collect(llm, key=None)

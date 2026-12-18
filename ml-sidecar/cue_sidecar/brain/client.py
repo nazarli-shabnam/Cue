@@ -55,7 +55,7 @@ async def stream_chat(
                     if data == "[DONE]":
                         return
                     try:
-                        delta = json.loads(data)["choices"][0].get("delta", {}).get("content")
+                        delta = (json.loads(data)["choices"][0].get("delta") or {}).get("content")
                     except (ValueError, KeyError, IndexError, TypeError):
                         continue  # keep-alives and odd chunks are skipped
                     if delta:

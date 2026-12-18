@@ -15,8 +15,8 @@ ANSWER = ["- Shard by tenant id", "\n- Queue writes and batch them", "\n```pytho
 
 
 class FakeLLM:
-    def __init__(self, replies: list[str] | None = None, reject_json_mode: bool = False) -> None:
-        self.replies, self.reject_json_mode = replies, reject_json_mode
+    def __init__(self, replies: list[str] | None = None, reject_json_mode: bool = False, null_delta: bool = False) -> None:
+        self.replies, self.reject_json_mode, self.null_delta = replies, reject_json_mode, null_delta
         self.requests: list[dict] = []  # {"auth": str, "body": dict}
         self._server: asyncio.AbstractServer | None = None
         self.port = 0
@@ -72,6 +72,10 @@ class FakeLLM:
                 return
             slow = "SLOW" in body["messages"][-1]["content"]
             writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n")
+            if self.null_delta:
+                chunk = {"choices": [{"delta": None, "finish_reason": "stop"}]}
+                writer.write(b"data: " + json.dumps(chunk).encode() + b"\n\n")
+                await writer.drain()
             for piece in self._pieces():
                 chunk = {"choices": [{"delta": {"content": piece}}]}
                 writer.write(b"data: " + json.dumps(chunk).encode() + b"\n\n")
