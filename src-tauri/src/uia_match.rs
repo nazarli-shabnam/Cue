@@ -8,6 +8,8 @@ pub struct Element {
     pub role: &'static str,
     /// Physical pixels, screen coordinates.
     pub rect: Rect,
+    /// UIA `IsEnabled`. A greyed-out control is never ranked, so it cannot be ringed or verified.
+    pub enabled: bool,
 }
 
 const FILLER: [&str; 11] = ["click", "press", "open", "the", "a", "an", "on", "button", "menu", "item", "tab"];
@@ -42,9 +44,14 @@ pub fn score(query: &str, name: &str) -> f32 {
 
 pub const MIN_SCORE: f32 = 0.3;
 
-/// Elements scoring at least `MIN_SCORE`, best first.
+/// Enabled elements scoring at least `MIN_SCORE`, best first. Disabled elements are skipped entirely.
 pub fn rank<'a>(query: &str, elements: &'a [Element]) -> Vec<(&'a Element, f32)> {
-    let mut v: Vec<_> = elements.iter().map(|e| (e, score(query, &e.name))).filter(|(_, s)| *s >= MIN_SCORE).collect();
+    let mut v: Vec<_> = elements
+        .iter()
+        .filter(|e| e.enabled)
+        .map(|e| (e, score(query, &e.name)))
+        .filter(|(_, s)| *s >= MIN_SCORE)
+        .collect();
     v.sort_by(|a, b| b.1.total_cmp(&a.1)); // stable: equal scores keep tree order
     v
 }
@@ -54,7 +61,22 @@ mod tests {
     use super::*;
 
     fn el(name: &str) -> Element {
-        Element { name: name.into(), role: "Button", rect: Rect::new(0, 0, 10, 10) }
+        Element { name: name.into(), role: "Button", rect: Rect::new(0, 0, 10, 10), enabled: true }
+    }
+
+    fn disabled(name: &str) -> Element {
+        Element { enabled: false, ..el(name) }
+    }
+
+    #[test]
+    fn rank_skips_disabled_elements() {
+        // A greyed-out exact match must not win over an enabled partial match.
+        let els = [disabled("Paste"), el("Paste as plain text")];
+        let r = rank("Click Paste", &els);
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0].0.name, "Paste as plain text");
+        // Only disabled candidates: nothing to ring.
+        assert!(rank("Click Paste", &[disabled("Paste")]).is_empty());
     }
 
     #[test]
