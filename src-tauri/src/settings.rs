@@ -244,7 +244,7 @@ mod tests {
     fn llm_defaults_to_openai_preset() {
         let (s, _) = Settings::parse("{}");
         let r = s.llm.resolve();
-        assert_eq!((r.provider.as_str(), r.base_url.as_str(), r.model.as_str()), ("openai", "https://api.openai.com/v1", "gpt-4o-mini"));
+        assert_eq!((r.provider.as_str(), r.base_url.as_str(), r.model.as_str()), ("openai", "https://api.openai.com/v1", "gpt-6-luna"));
         assert!(r.needs_key);
     }
 
