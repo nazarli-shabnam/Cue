@@ -160,7 +160,7 @@ mod tests {
     use crate::tutor::Rect;
 
     fn el(name: &str, role: &'static str) -> Element {
-        Element { name: name.into(), role, rect: Rect::new(0, 0, 10, 10) }
+        Element { name: name.into(), role, rect: Rect::new(0, 0, 10, 10), enabled: true }
     }
 
     #[test]

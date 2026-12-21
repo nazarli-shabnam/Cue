@@ -32,7 +32,7 @@ pub fn elements(raw: isize) -> Result<Vec<Element>, String> {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let uia: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).map_err(|e| format!("create: {}", e.message()))?;
         let cache = uia.CreateCacheRequest().map_err(|e| e.message())?;
-        for p in [UIA_NamePropertyId, UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId, UIA_IsOffscreenPropertyId] {
+        for p in [UIA_NamePropertyId, UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId, UIA_IsOffscreenPropertyId, UIA_IsEnabledPropertyId] {
             cache.AddProperty(p).map_err(|e| e.message())?;
         }
         let root = uia.ElementFromHandle(HWND(raw as *mut c_void)).map_err(|e| format!("from handle: {}", e.message()))?;
@@ -51,7 +51,9 @@ pub fn elements(raw: isize) -> Result<Vec<Element>, String> {
                 continue;
             }
             let ct = e.CachedControlType().unwrap_or(UIA_CONTROLTYPE_ID(0));
-            out.push(Element { name, role: role(ct), rect: Rect::new(r.left, r.top, r.right - r.left, r.bottom - r.top) });
+            // An unreadable state counts as disabled: better to miss a control than to verify a greyed-out one.
+            let enabled = e.CachedIsEnabled().map(|b| b.as_bool()).unwrap_or(false);
+            out.push(Element { name, role: role(ct), rect: Rect::new(r.left, r.top, r.right - r.left, r.bottom - r.top), enabled });
         }
         Ok(out)
     }
