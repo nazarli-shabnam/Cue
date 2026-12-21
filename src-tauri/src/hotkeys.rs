@@ -67,6 +67,13 @@ impl Keymap {
         self.entries.iter().find(|e| &e.1 == sc).map(|e| e.0)
     }
 
+    /// A tutorial hotkey step needs its chord to reach the target app, but a chord Cue has bound swallows it first
+    /// (always-on keys and the tutor keys while a tutorial runs). Returns the reason to reject such a step.
+    pub fn tutorial_conflict(&self, keys: &str) -> Option<String> {
+        let sc = Shortcut::from_str(keys).ok()?;
+        self.action_for(&sc).map(|_| format!("'{keys}' is a Cue shortcut, so that step can't reach the app. Pick another chord"))
+    }
+
     /// Human-readable list of hotkeys another app already owns.
     pub fn failure_text(&self) -> Option<String> {
         let f = self.failures.lock().unwrap();
@@ -189,6 +196,15 @@ mod tests {
         assert_eq!(warnings.len(), 1);
         assert!(km.entry(Action::QuickType).is_none());
         assert!(km.entry(Action::HudToggle).is_some());
+    }
+
+    #[test]
+    fn tutorial_chord_bound_to_cue_is_reported() {
+        let h = Hotkeys { quick_type: "Ctrl+Alt+Q".into(), ..Hotkeys::default() };
+        let (km, _) = Keymap::from_settings(&h);
+        assert!(km.tutorial_conflict("Ctrl+Space").is_some(), "the default show/hide chord");
+        assert!(km.tutorial_conflict("Ctrl+Alt+Q").is_some(), "a chord the user bound in settings");
+        assert!(km.tutorial_conflict("Ctrl+S").is_none(), "an ordinary app chord is fine");
     }
 
     #[test]
