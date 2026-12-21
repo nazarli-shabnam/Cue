@@ -378,6 +378,14 @@ fn start_loaded(app: &AppHandle, loaded: Result<crate::tutor::Tutorial, String>,
             return ctl::flash(app, &e);
         }
     };
+    let keymap = app.state::<Arc<Keymap>>();
+    let conflict = tutorial.steps.iter().find_map(|s| match &s.expect {
+        Expect::Hotkey { keys } => keymap.tutorial_conflict(keys),
+        _ => None,
+    });
+    if let Some(e) = conflict {
+        return ctl::flash(app, &e);
+    }
     let (hooks, rx) = match Hooks::start() {
         Ok(v) => v,
         Err(e) => return ctl::flash(app, &e),
