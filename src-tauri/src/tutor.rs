@@ -455,6 +455,126 @@ pub fn parse_chord(text: &str) -> Result<Chord, String> {
 mod tests {
     use super::*;
 
+    fn tutorial_schema() -> serde_json::Value {
+        serde_json::from_str(include_str!("../../protocol/tutorial.schema.json")).unwrap()
+    }
+
+    #[test]
+    fn schema_limits_and_wire_enums_match_tutor() {
+        use serde_json::{json, Value};
+        let s = tutorial_schema();
+        let defs = &s["$defs"];
+        let step = &defs["step"]["properties"];
+        assert_eq!(s["properties"]["title"]["maxLength"], json!(MAX_TITLE));
+        assert_eq!(s["properties"]["steps"]["maxItems"], json!(MAX_STEPS));
+        assert_eq!(step["instruction"]["maxLength"], json!(MAX_TEXT));
+        for p in [&step["hint"], &defs["target"]["properties"]["find"]] {
+            let branch = p["anyOf"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|b| b["type"] == "string")
+                .unwrap();
+            assert_eq!(branch["maxLength"], json!(MAX_TEXT));
+        }
+
+        fn verify<T: serde::de::DeserializeOwned + Copy + PartialEq + std::fmt::Debug>(
+            list: &Value, variants: &[T], name: impl Fn(T) -> &'static str,
+        ) {
+            let wire = list.as_array().unwrap();
+            assert_eq!(wire.len(), variants.len());
+            for &v in variants {
+                let spelling = json!(name(v));
+                assert!(wire.contains(&spelling), "missing {spelling}");
+                assert_eq!(serde_json::from_value::<T>(spelling).unwrap(), v);
+            }
+        }
+        use Anchor::*;
+        verify(&defs["target"]["properties"]["anchor"]["enum"],
+            &[TopLeft, TopRight, BottomLeft, BottomRight, Center],
+            |v| match v {
+                TopLeft => "top-left",
+                TopRight => "top-right",
+                BottomLeft => "bottom-left",
+                BottomRight => "bottom-right",
+                Center => "center",
+            });
+        use Button::*;
+        verify(&defs["click"]["properties"]["button"]["enum"], &[Left, Right, Middle],
+            |v| match v { Left => "left", Right => "right", Middle => "middle" });
+
+        let choices = step["expect"]["oneOf"].as_array().unwrap();
+        assert_eq!(choices.len(), 2);
+        for (definition, sample) in [
+            ("click", json!({"kind":"click", "button":"left"})),
+            ("hotkey", json!({"kind":"hotkey", "keys":"Ctrl+N"})),
+        ] {
+            assert!(choices.iter().any(|v| v["$ref"] == json!(format!("#/$defs/{definition}"))));
+            assert_eq!(defs[definition]["properties"]["kind"]["const"], sample["kind"]);
+            let kind = match serde_json::from_value::<Expect>(sample).unwrap() {
+                Expect::Click { .. } => "click",
+                Expect::Hotkey { .. } => "hotkey",
+            };
+            assert_eq!(kind, definition);
+        }
+    }
+
+    #[test]
+    fn bundled_notepad_has_only_documented_keys() {
+        use serde_json::Value;
+
+        fn resolve<'a>(shape: &'a Value, root: &'a Value) -> &'a Value {
+            match shape["$ref"].as_str() {
+                Some(reference) => root.pointer(reference.strip_prefix('#').unwrap()).unwrap(),
+                None => shape,
+            }
+        }
+
+        fn visit(v: &Value, shape: &Value, root: &Value, path: &str) {
+            if !v.is_object() && !v.is_array() {
+                return;
+            }
+            let shape = resolve(shape, root);
+            if let Some(branches) = shape["anyOf"].as_array()
+                .filter(|branches| branches.iter().any(|branch| branch["type"] == "null"))
+            {
+                let mut nonnull = branches.iter().filter(|b| b["type"] != "null");
+                let chosen = nonnull.next().unwrap();
+                assert!(nonnull.next().is_none(), "ambiguous nullable shape at {path}");
+                return visit(v, chosen, root, path);
+            }
+            if let Some(entries) = v.as_array() {
+                for (i, item) in entries.iter().enumerate() {
+                    let child = shape["prefixItems"].get(i).unwrap_or(&shape["items"]);
+                    visit(item, child, root, &format!("{path}/{i}"));
+                }
+                return;
+            }
+            // Expect is a tagged union; Target has its own declared properties.
+            if shape.get("properties").is_none() {
+                let kind = v["kind"].as_str().unwrap_or_else(|| panic!("no object declaration at {path}"));
+                let mut matching = shape["oneOf"].as_array().unwrap().iter()
+                    .map(|branch| resolve(branch, root))
+                    .filter(|branch| branch["properties"]["kind"]["const"].as_str() == Some(kind));
+                let chosen = matching.next().unwrap();
+                assert!(matching.next().is_none());
+                return visit(v, chosen, root, path);
+            }
+            assert_eq!(shape["additionalProperties"], false, "open object at {path}");
+            for (key, child) in v.as_object().unwrap() {
+                let prop = shape["properties"].get(key)
+                    .unwrap_or_else(|| panic!("undocumented {path}/{key}"));
+                visit(child, prop, root, &format!("{path}/{key}"));
+            }
+        }
+
+        let raw = include_str!("../tutorials/notepad-basics.json");
+        Tutorial::parse(raw).unwrap();
+        let tutorial: Value = serde_json::from_str(raw).unwrap();
+        let schema = tutorial_schema();
+        visit(&tutorial, &schema, &schema, "");
+    }
+
     const SAMPLE: &str = r#"{
       "version": 1, "title": "Demo",
       "steps": [
