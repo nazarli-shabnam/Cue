@@ -38,6 +38,8 @@ A built-in `Notepad basics` sample ships with the app. Add your own as `*.json` 
 ```
 `window` targets are `[x, y, w, h]` in DIPs from the window's top-left (optional `anchor`: `top-right`, `bottom-left`, `bottom-right`, `center`), so they survive moving, resizing and DPI changes; without `window`, `rect` is absolute physical pixels. `verify\make-tutorial.ps1` builds click steps from UI Automation element names. Debug builds accept `CUE_TUTORIAL=<file>` to start one at launch. The tray list is read at startup, so restart after adding a file; unreadable files are reported by the amber `!` on the pill.
 
+For editor completion and unknown-key warnings, add a top-level `"$schema": "../../protocol/tutorial.schema.json"` to a tutorial at `src-tauri/tutorials/`. For a file in `%APPDATA%\dev.cue.app\tutorials\`, reference the [repository schema](https://raw.githubusercontent.com/nazarli-shabnam/Cue/main/protocol/tutorial.schema.json) as the `$schema` value instead. These hints do not change app validation. The schema's `maxLength` counts Unicode characters, but the app currently counts UTF-8 bytes ([#45](https://github.com/nazarli-shabnam/Cue/issues/45)); the app also checks complete hotkey chords.
+
 ## Sidecar
 A Python process (`ml-sidecar/`) that Rust launches under a Job Object (it dies with the app) and talks to over a local WebSocket: `127.0.0.1`, random port, and a per-launch token that is passed on stdin, never on the command line. If it is missing or crashes, the app keeps working, the pill shows `!`, and it is restarted with backoff. Messages are defined in `protocol/messages.schema.json`; edit that first, then run `protocol\gen.ps1` to regenerate `src/shared/protocol.ts` and `ml-sidecar/cue_sidecar/protocol.py`.
 ```powershell
