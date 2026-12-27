@@ -182,13 +182,13 @@ function frame(now: number): boolean {
     return true;
   }
   // hold: the target is lit; the guide waits at its anchor and bobs (small) or breathes (large)
-  const pulse = (Math.sin(now / 320) + 1) / 2;
+  const pulse = reduced ? 0.5 : (Math.sin(now / 320) + 1) / 2;
   guide = to;
   drawOutline(color, 1);
   drawHoverGlow(color, pulse);
   drawGuide(guide); // the comet breathes on its own: no extra bob
   drawBubble(true);
-  return true;
+  return !reduced || verified;
 }
 
 function loop(now: number) {
