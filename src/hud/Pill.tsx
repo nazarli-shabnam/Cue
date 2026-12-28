@@ -1,30 +1,28 @@
 import type { HudState } from "../shared/events";
+import { pillLine } from "./pill-line";
 import { act, IconButton, Icons, ListenButton } from "./Chrome";
 
 export function Pill({ s }: { s: HudState }) {
+  const line = pillLine(s);
   return (
     <div className="cue-in flex h-11 items-center gap-1 rounded-full border border-white/10 bg-[rgba(14,14,20,0.88)] pl-2 pr-3">
       <ListenButton listening={s.listening} />
-      {s.voice !== "off" ? (
+      {line.kind === "voice" ? (
         <span className="min-w-0 flex-1 truncate px-1 text-[13px] text-indigo-200">
-          {s.voice === "working"
-            ? "Got it, working it out…"
-            : s.voiceLeft !== null
-              ? `Listening… stops by itself in ${s.voiceLeft} s`
-              : "Listening… let go of right Ctrl+Alt when you are done"}
+          {line.text}
         </span>
-      ) : s.tutor ? (
+      ) : line.kind === "tutor" ? (
         <span className="min-w-0 flex-1 truncate px-1 text-[13px] text-white/90">
           <span className="mr-2 text-white/50">
-            {s.tutor.step}/{s.tutor.total}
+            {line.tutor.step}/{line.tutor.total}
           </span>
-          {s.tutor.instruction}
-          {s.tutor.status && <span className="ml-2 text-amber-300">{s.tutor.status}</span>}
+          {line.tutor.instruction}
+          {line.tutor.status && <span className="ml-2 text-amber-300">{line.tutor.status}</span>}
         </span>
-      ) : s.toast ? (
-        <span className="min-w-0 flex-1 truncate px-1 text-[13px] text-emerald-300">{s.toast}</span>
+      ) : line.kind === "toast" ? (
+        <span className="min-w-0 flex-1 truncate px-1 text-[13px] text-emerald-300">{line.text}</span>
       ) : (
-        <span className="min-w-0 flex-1 truncate px-1 text-[13px] text-white/80">{s.transcriptLine}</span>
+        <span className="min-w-0 flex-1 truncate px-1 text-[13px] text-white/80">{line.text}</span>
       )}
       {s.warning && (
         <span title={s.warning} className="shrink-0 px-1 text-[13px] font-semibold text-amber-300">
