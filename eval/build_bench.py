@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import zlib
+from collections.abc import Iterator
 from pathlib import Path
 
 from PIL import Image
@@ -55,19 +56,26 @@ def kind(el: dict, elements: list[dict], size: tuple[int, int] | None = None) ->
     return "text" if has_text else "icon"
 
 
+def unambiguous_controls(elements: list[dict]) -> Iterator[dict]:
+    """A control's own Text caption does not make its name ambiguous."""
+    by_name: dict[str, list[dict]] = {}
+    for el in elements:
+        by_name.setdefault(el["name"], []).append(el)
+    for el in elements:
+        if el["role"] in TARGET_ROLES and all(
+            other is el or (other["role"] == "Text" and _inside(other["bbox"], el["bbox"]))
+            for other in by_name[el["name"]]
+        ):
+            yield el
+
+
 def items_for(capture: dict, size: tuple[int, int] | None = None) -> list[dict]:
     els = capture["elements"]
-    names = [e["name"] for e in els]
     out = []
-    for e in els:
+    for e in unambiguous_controls(els):
         x1, y1, x2, y2 = e["bbox"]
         w, h = x2 - x1, y2 - y1
-        if (
-            e["role"] not in TARGET_ROLES
-            or names.count(e["name"]) != 1  # a repeated name has no single ground truth
-            or "\n" in e["name"]
-            or w < MIN_SIDE or h < MIN_SIDE or w * h > MAX_AREA
-        ):
+        if "\n" in e["name"] or w < MIN_SIDE or h < MIN_SIDE or w * h > MAX_AREA:
             continue
         k = kind(e, els, size)
         out.append({

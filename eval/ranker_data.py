@@ -18,7 +18,7 @@ import zlib
 from dataclasses import dataclass
 from pathlib import Path
 
-from .build_bench import MAX_AREA, MIN_SIDE, TARGET_ROLES
+from .build_bench import MAX_AREA, MIN_SIDE, unambiguous_controls
 
 MAX_WORDS = 6
 BENCH_APPS = {"notepad", "paint", "calculator", "settings"}  # app identities shared with wc-bench (images differ)
@@ -57,13 +57,11 @@ def harvest_pairs(root: str | Path) -> list[Pair]:
         if not line.strip():
             continue
         cap = json.loads(line)
-        names = [e["name"] for e in cap["elements"]]
-        for e in cap["elements"]:
+        for e in unambiguous_controls(cap["elements"]):
             x1, y1, x2, y2 = e["bbox"]
             w, h = x2 - x1, y2 - y1
             name = clean_name(e["name"])
-            if (not name or e["role"] not in TARGET_ROLES or names.count(e["name"]) != 1
-                    or w < MIN_SIDE or h < MIN_SIDE or w * h > MAX_AREA):
+            if not name or w < MIN_SIDE or h < MIN_SIDE or w * h > MAX_AREA:
                 continue
             out.append(Pair("harvest", cap["image"], cap["image"], cap["app"], (x1, y1, x2, y2), name, e["role"]))
     return out

@@ -34,6 +34,18 @@ def test_harvest_pairs_filters_roles_duplicates_and_sizes(tmp_path):
     assert pairs[0].app == "notepad" and pairs[0].group == "shots/a.png"
 
 
+def test_harvest_pairs_keeps_a_labelled_button_but_rejects_an_outside_duplicate(tmp_path):
+    button = {"name": "Save", "role": "Button", "bbox": [0.1, 0.1, 0.3, 0.2]}
+    caption = {"name": "Save", "role": "Text", "bbox": [0.12, 0.12, 0.2, 0.18]}
+    outside = {"name": "Save", "role": "Text", "bbox": [0.4, 0.1, 0.5, 0.2]}
+    rows = [
+        _cap("a.png", "editor", [button, caption]),
+        _cap("b.png", "editor", [button, caption, outside]),
+    ]
+    (tmp_path / "raw.jsonl").write_text("\n".join(rows), encoding="utf-8")
+    assert [(p.image, p.name) for p in rd.harvest_pairs(tmp_path)] == [("a.png", "Save")]
+
+
 def test_is_val_is_stable_and_roughly_proportional():
     groups = [f"shots/{i}.png" for i in range(2000)]
     first = [rd.is_val(g) for g in groups]
