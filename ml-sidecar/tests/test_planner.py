@@ -153,9 +153,16 @@ def test_controls_are_capped_deduped_and_flattened():
     assert planner.clean_controls([{"name": "A\n\tB", "role": "Bogus"}]) == [("A B", "Other")]
 
 
-def test_steps_are_clamped_and_exe_is_sanitised():
-    many = {"title": "t", "steps": [{"instruction": f"s{i}", "expect": {"kind": "hotkey", "keys": "Ctrl+S"}} for i in range(30)]}
-    assert len(planner.parse_plan(json.dumps(many), "x.exe")["steps"]) == planner.MAX_STEPS
+def test_step_limit_rejects_overlong_plans_instead_of_returning_a_partial_tutorial():
+    steps = [{"instruction": f"s{i}", "expect": {"kind": "hotkey", "keys": "Ctrl+S"}} for i in range(planner.MAX_STEPS)]
+    assert planner.parse_plan(json.dumps({"steps": steps}), "x.exe")["steps"] == steps
+
+    steps.append({"instruction": "Save", "expect": {"kind": "hotkey", "keys": "Ctrl+S"}})
+    with pytest.raises(planner.PlanError, match=f"at most {planner.MAX_STEPS} steps"):
+        planner.parse_plan(json.dumps({"steps": steps}), "x.exe")
+
+
+def test_exe_is_sanitised():
     assert "\\" not in planner.clean_exe("..\\evil\\a.exe") and "/" not in planner.clean_exe("a/b.exe")
 
 
