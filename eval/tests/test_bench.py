@@ -42,6 +42,16 @@ def test_items_skip_duplicates_containers_and_non_targets():
     assert i["app"] == "notepad-icon" and i["bbox"] == ok["bbox"] and i["elements"]
 
 
+def test_items_ignore_only_same_name_text_centred_inside_the_control():
+    button = el("Save", "Button", (0.1, 0.1, 0.3, 0.2))
+    caption = el("Save", "Text", (0.08, 0.12, 0.2, 0.18))  # extends past the edge, centre inside
+    outside = el("Save", "Text", (0.28, 0.12, 0.4, 0.18))  # overlaps, centre outside
+    items = bb.items_for(capture(caption, button))
+    assert [(i["name"], i["app"]) for i in items] == [("Save", "notepad-text")]
+    assert bb.items_for(capture(button, caption, outside)) == []
+    assert bb.items_for(capture(button, caption, el("Save", "Button", caption["bbox"]))) == []
+
+
 def test_select_caps_per_state_and_kind_and_keeps_controls_across_sizes():
     def item(state, size, name):
         return {"state": state, "size": size, "name": name, "app": "calculator-icon"}
