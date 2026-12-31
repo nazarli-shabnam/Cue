@@ -157,7 +157,9 @@ def parse_plan(text: str, exe: str, controls: list[tuple[str, str]] | None = Non
         raise PlanError("the JSON needs a 'steps' array")
     if not data["steps"]:
         raise CannotHelp("the plan has no steps")
-    steps = [_step(i, s, exe) for i, s in enumerate(data["steps"][:MAX_STEPS])]
+    if len(data["steps"]) > MAX_STEPS:
+        raise PlanError(f"the plan must cover the whole task in at most {MAX_STEPS} steps")
+    steps = [_step(i, s, exe) for i, s in enumerate(data["steps"])]
     title = _one_line(data.get("title", ""), MAX_TITLE) or "Walkthrough"
     plan = {"version": 1, "title": title, "steps": steps}
     check_first_step(plan, controls or [])
